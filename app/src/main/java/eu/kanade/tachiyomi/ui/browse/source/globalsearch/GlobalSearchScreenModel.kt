@@ -1,11 +1,27 @@
 package eu.kanade.tachiyomi.ui.browse.source.globalsearch
 
+import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.tachiyomi.source.Source
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import tachiyomi.domain.authorSubscription.interactor.GetAuthorSubscriptions
+import tachiyomi.domain.authorSubscription.model.AuthorSubscription
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 class GlobalSearchScreenModel(
     initialQuery: String = "",
     initialExtensionFilter: String? = null,
+    // PKM -->
+    getAuthorSubscriptions: GetAuthorSubscriptions = Injekt.get(),
+    // PKM <--
 ) : SearchScreenModel(State(searchQuery = initialQuery)) {
+
+    // PKM -->
+    val authorSubscriptions: StateFlow<List<AuthorSubscription>?> = getAuthorSubscriptions.subscribeAll()
+        .stateIn(screenModelScope, SharingStarted.Eagerly, null)
+    // PKM <--
 
     init {
         extensionFilter = initialExtensionFilter

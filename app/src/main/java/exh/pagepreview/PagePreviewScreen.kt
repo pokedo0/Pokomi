@@ -27,7 +27,7 @@ class PagePreviewScreen(private val mangaId: Long) : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         // PKM -->
         val uiPreferences = remember { Injekt.get<UiPreferences>() }
-        val previewsColumnCount by uiPreferences.previewsColumnCount().collectAsState()
+        val previewsColumnCount by uiPreferences.previewsColumnCount.collectAsState()
         // PKM <--
         PagePreviewScreen(
             state = state,

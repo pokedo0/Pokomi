@@ -16,14 +16,20 @@ import eu.kanade.tachiyomi.source.online.all.NHentai
 import eu.kanade.tachiyomi.source.online.all.Pururin
 import eu.kanade.tachiyomi.source.online.english.EightMuses
 import exh.log.xLogD
+import exh.log.xLogE
 import exh.source.BlacklistedSources
 import exh.source.DelegatedHttpSource
 import exh.source.EHENTAI_EXT_SOURCES
+import exh.source.EIGHTMUSES_IDS
 import exh.source.EIGHTMUSES_SOURCE_ID
 import exh.source.EXHENTAI_EXT_SOURCES
 import exh.source.EnhancedHttpSource
 import exh.source.ExhPreferences
+import exh.source.LANRARAGI_IDS
+import exh.source.MANGADEX_IDS
 import exh.source.MERGED_SOURCE_ID
+import exh.source.NHENTAI_IDS
+import exh.source.PURURIN_IDS
 import exh.source.handleSourceLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,12 +85,12 @@ class AndroidSourceManager(
         scope.launch {
             extensionManager.installedExtensionsFlow
                 // SY -->
-                .combine(exhPreferences.enableExhentai().changes()) { extensions, enableExhentai ->
+                .combine(exhPreferences.enableExhentai.changes()) { extensions, enableExhentai ->
                     extensions to enableExhentai
                 }
                 // KMK -->
                 .combine(
-                    exhPreferences.isHentaiEnabled().changes(),
+                    exhPreferences.isHentaiEnabled.changes(),
                 ) { (a, b), c -> Triple(a, b, c) }
                 // KMK <--
                 // SY <--
@@ -96,7 +102,7 @@ class AndroidSourceManager(
                                 Injekt.get(),
                                 Injekt.get(),
                                 // SY -->
-                                sourcePreferences.allowLocalSourceHiddenFolders()::get,
+                                sourcePreferences.allowLocalSourceHiddenFolders::get,
                                 // SY <--
                             ),
                         ),
@@ -117,12 +123,29 @@ class AndroidSourceManager(
                         put(MERGED_SOURCE_ID, MergedSource())
                         // SY <--
                     }
+
                     extensions.forEach { extension ->
                         extension.sources.mapNotNull {
-                            it.toInternalSource(
-                                extension.pkgName,
-                                /* KMK --> */isHentaiEnabled/* KMK <-- */,
-                            )
+                            // KMK -->
+                            try {
+                                // KMK <--
+                                it.toInternalSource(
+                                    // PKM -->
+                                    extension.pkgName,
+                                    // PKM <--
+                                    /* KMK --> */
+                                    isHentaiEnabled,
+                                    /* KMK <-- */
+                                )
+                                // KMK -->
+                            } catch (e: Throwable) {
+                                // Delegating a source builds Komikku's version of it, which reads the extension (its
+                                // client, its headers). A failure there, such as an Error (TODO(), a class missing
+                                // from the app), crashed the app on every start: keep the extension's own source.
+                                this@AndroidSourceManager.xLogE("Failed to delegate source ${it.name} (${it.id})", e)
+                                it
+                            }
+                            // KMK <--
                         }.forEach {
                             mutableMap[it.id] = it
                             registerStubSource(StubSource.from(it))
@@ -136,9 +159,8 @@ class AndroidSourceManager(
         scope.launch {
             sourceRepository.subscribeAll()
                 .collectLatest { sources ->
-                    val mutableMap = stubSourcesMap.toMutableMap()
                     sources.forEach {
-                        mutableMap[it.id] = it
+                        stubSourcesMap[it.id] = it
                     }
                 }
         }
@@ -151,36 +173,25 @@ class AndroidSourceManager(
         // KMK <--
     ): Source? {
         // EXH -->
-        val sourceQName = this::class.qualifiedName
-        val delegate = if (sourceQName != null) {
-            // KMK -->
-            DELEGATED_SOURCES.firstOrNull { delegated ->
-                sourceQName == delegated.originalSourceQualifiedClassName ||
-                    (delegated.factory && sourceQName.startsWith(delegated.originalSourceQualifiedClassName))
+        // KMK -->
+        // Match by source ID: extensions may obfuscate their class names
+        val delegate = DELEGATED_SOURCES.firstOrNull { delegated -> id in delegated.originalSourceIds }
+            // PKM -->
+            ?: if (
+                extensionPackageName == HITOMI_SOURCE_QUALIFIED_CLASS_NAME ||
+                (this is HttpSource && name == "Hitomi" && baseUrl == "https://hitomi.la") ||
+                this::class.qualifiedName?.startsWith(HITOMI_SOURCE_QUALIFIED_CLASS_NAME) == true
+            ) {
+                DELEGATED_SOURCES.firstOrNull { it.newSourceClass == Hitomi::class }
+            } else {
+                null
             }
-            // KMK <--
-        } else {
-            null
-        } ?: if (extensionPackageName == HITOMI_SOURCE_QUALIFIED_CLASS_NAME) {
-            DELEGATED_SOURCES.firstOrNull {
-                it.originalSourceQualifiedClassName == HITOMI_SOURCE_QUALIFIED_CLASS_NAME
-            }
-        } else {
-            null
-        } ?: if (this is HttpSource && name == "Hitomi" && baseUrl == "https://hitomi.la") {
-            DELEGATED_SOURCES.firstOrNull {
-                it.originalSourceQualifiedClassName == HITOMI_SOURCE_QUALIFIED_CLASS_NAME
-            }
-        } else {
-            null
-        }
+        // PKM <--
+        // KMK <--
         val newSource = if (this is HttpSource && delegate != null) {
-            xLogD(
-                "Delegating source: %s (%s) -> %s!",
-                sourceQName,
-                extensionPackageName,
-                delegate.newSourceClass.qualifiedName,
-            )
+            // KMK -->
+            xLogD("Delegating source: %s (%s) -> %s!", name, id, delegate.newSourceClass.qualifiedName)
+            // KMK <--
             val enhancedSource = EnhancedHttpSource(
                 this,
                 delegate.newSourceClass.constructors.find { it.parameters.size == 2 }!!.call(this, context),
@@ -189,9 +200,10 @@ class AndroidSourceManager(
             currentDelegatedSources[enhancedSource.originalSource.id] = DelegatedSource(
                 enhancedSource.originalSource.name,
                 enhancedSource.originalSource.id,
-                enhancedSource.originalSource::class.qualifiedName ?: delegate.originalSourceQualifiedClassName,
+                // KMK -->
+                setOf(enhancedSource.originalSource.id),
+                // KMK <--
                 (enhancedSource.enhancedSource as DelegatedHttpSource)::class,
-                delegate.factory,
             )
             enhancedSource
         } else {
@@ -289,50 +301,51 @@ class AndroidSourceManager(
     companion object {
         private const val fillInSourceId = Long.MAX_VALUE
 
+        // KMK -->
         /*
-         * If an extension is declaring sub-classes based on the main class, then set `factory=true` and
-         * only put the package without the class name. For example:
-         * "eu.kanade.tachiyomi.extension.all.mangadex" instead of "eu.kanade.tachiyomi.extension.all.mangadex.MangaDex"
+         * Extension sources are matched by their source IDs, as extensions may obfuscate their class names.
          */
         val DELEGATED_SOURCES = listOf(
             DelegatedSource(
                 "Pururin",
                 fillInSourceId,
-                "eu.kanade.tachiyomi.extension.all.pururin.Pururin",
+                PURURIN_IDS,
                 Pururin::class,
             ),
             DelegatedSource(
                 "MangaDex",
                 fillInSourceId,
-                "eu.kanade.tachiyomi.extension.all.mangadex.MangaDex",
+                MANGADEX_IDS,
                 MangaDex::class,
             ),
             DelegatedSource(
                 "8Muses",
                 EIGHTMUSES_SOURCE_ID,
-                "eu.kanade.tachiyomi.extension.en.eightmuses.EightMuses",
+                EIGHTMUSES_IDS,
                 EightMuses::class,
             ),
             DelegatedSource(
                 "NHentai",
                 fillInSourceId,
-                "eu.kanade.tachiyomi.extension.all.nhentai.NHentai",
+                NHENTAI_IDS,
                 NHentai::class,
             ),
+            // PKM -->
             DelegatedSource(
                 "Hitomi",
                 fillInSourceId,
-                HITOMI_SOURCE_QUALIFIED_CLASS_NAME,
+                emptySet(),
                 Hitomi::class,
-                true,
             ),
+            // PKM <--
             DelegatedSource(
                 "LANraragi",
                 fillInSourceId,
-                "eu.kanade.tachiyomi.extension.all.lanraragi.LANraragi",
+                LANRARAGI_IDS,
                 Lanraragi::class,
             ),
         )
+        // KMK <--
 
         private const val HITOMI_SOURCE_QUALIFIED_CLASS_NAME = "eu.kanade.tachiyomi.extension.all.hitomi"
 
@@ -342,9 +355,10 @@ class AndroidSourceManager(
         data class DelegatedSource(
             val sourceName: String,
             val sourceId: Long,
-            val originalSourceQualifiedClassName: String,
+            // KMK -->
+            val originalSourceIds: Set<Long>,
+            // KMK <--
             val newSourceClass: KClass<out DelegatedHttpSource>,
-            val factory: Boolean = false,
         )
     }
 

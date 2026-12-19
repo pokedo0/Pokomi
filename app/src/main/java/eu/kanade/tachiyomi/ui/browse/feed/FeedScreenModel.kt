@@ -13,6 +13,7 @@ import eu.kanade.presentation.browse.FeedItemUI
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.util.system.LocaleHelper
+import exh.log.xLogE
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -189,9 +190,9 @@ open class FeedScreenModel(
     }
 
     private fun getEnabledSources(): ImmutableList<Source> {
-        val languages = sourcePreferences.enabledLanguages().get()
-        val pinnedSources = sourcePreferences.pinnedSources().get()
-        val disabledSources = sourcePreferences.disabledSources().get()
+        val languages = sourcePreferences.enabledLanguages.get()
+        val pinnedSources = sourcePreferences.pinnedSources.get()
+        val disabledSources = sourcePreferences.disabledSources.get()
             .mapNotNull { it.toLongOrNull() }
 
         val list = sourceManager.getVisibleSources()
@@ -265,7 +266,7 @@ open class FeedScreenModel(
     }
 
     // KMK -->
-    private val hideInLibraryFeedItems = sourcePreferences.hideInLibraryFeedItems()
+    private val hideInLibraryFeedItems = sourcePreferences.hideInLibraryFeedItems
     // KMK <--
 
     /**
@@ -299,7 +300,17 @@ open class FeedScreenModel(
                         } else {
                             emptyList()
                         }
-                    } catch (_: Exception) {
+                        // KMK -->
+                        // Throwable, not Exception: an Error from an extension (TODO(), a class missing from the app)
+                        // would crash the app. The feed only shows empty, so log the Error's stack trace.
+                    } catch (e: Throwable) {
+                        if (e is Error) {
+                            this@FeedScreenModel.xLogE(
+                                "Feed failed in ${itemUI.source?.name} (${itemUI.source?.lang}, ${itemUI.source?.id})",
+                                e,
+                            )
+                        }
+                        // KMK <--
                         emptyList()
                     }
 

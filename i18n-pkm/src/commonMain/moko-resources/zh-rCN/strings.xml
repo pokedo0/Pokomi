@@ -25,6 +25,12 @@
     <string name="following_stalled">多次触发速率限制后已暂停</string>
     <string name="following_retry">重试</string>
     <string name="following_refresh_all">全部刷新</string>
+    <string name="following_stop_loading">停止加载</string>
+    <string name="following_filter_unread_updates">筛选未查看的更新</string>
+    <string name="following_mark_author_read">标记为已看</string>
+    <string name="following_mark_all_read_title">将所有更新标记为已看？</string>
+    <string name="following_mark_all_read_confirm">全部标为已看</string>
+    <string name="following_no_unread_updates">暂无未查看的更新</string>
     <string name="following_loading_progress">正在加载作者 %1$d/%2$d (%3$s)</string>
     <string name="pref_following_auto_load_all">一次性加载所有作者</string>
     <string name="pref_following_auto_load_all_summary">打开时将所有关注的作者加入队列，而不是滚动时才加载</string>

@@ -25,6 +25,12 @@
     <string name="following_stalled">Paused after repeated rate limits</string>
     <string name="following_retry">Retry</string>
     <string name="following_refresh_all">Refresh all</string>
+    <string name="following_stop_loading">Stop loading</string>
+    <string name="following_filter_unread_updates">Filter unread updates</string>
+    <string name="following_mark_author_read">Mark as seen</string>
+    <string name="following_mark_all_read_title">Mark all updates as seen?</string>
+    <string name="following_mark_all_read_confirm">Mark all seen</string>
+    <string name="following_no_unread_updates">No unread updates</string>
     <string name="following_loading_progress">Loading authors %1$d/%2$d (%3$s)</string>
     <string name="pref_following_auto_load_all">Load all authors at once</string>
     <string name="pref_following_auto_load_all_summary">Queue every followed author on open instead of loading on scroll</string>

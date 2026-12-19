@@ -146,6 +146,12 @@ class AuthorSubscriptionBackupRestoreTest {
 
         override suspend fun updatePinned(id: Long, pinned: Boolean) = Unit
 
+        // PKM -->
+        override suspend fun updateHasUnreadUpdate(id: Long, hasUnreadUpdate: Boolean) = Unit
+
+        override suspend fun clearAllUnreadUpdates() = Unit
+        // PKM <--
+
         override suspend fun deleteById(id: Long) = Unit
 
         override suspend fun deleteByNormalizedQuery(normalizedQuery: String) = Unit

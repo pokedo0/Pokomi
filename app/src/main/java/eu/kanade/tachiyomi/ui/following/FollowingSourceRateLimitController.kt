@@ -76,6 +76,13 @@ internal class FollowingSourceRateLimitController(
         rateLimits.remove(sourceId)
     }
 
+    // PKM -->
+    @Synchronized
+    fun clear() {
+        rateLimits.clear()
+    }
+    // PKM <--
+
     @Synchronized
     fun pendingSubscriptionIds(sourceId: Long): List<Long> {
         return rateLimits[sourceId]?.pendingSubscriptionIds?.toList().orEmpty()

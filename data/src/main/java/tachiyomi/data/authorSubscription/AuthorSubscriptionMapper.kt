@@ -14,6 +14,9 @@ object AuthorSubscriptionMapper {
         lastRefreshAt: Long?,
         sortOrder: Long,
         pinned: Long,
+        // PKM -->
+        hasUnreadUpdate: Long,
+        // PKM <--
     ): AuthorSubscription {
         return AuthorSubscription(
             id = id,
@@ -26,6 +29,9 @@ object AuthorSubscriptionMapper {
             lastRefreshAt = lastRefreshAt,
             sortOrder = sortOrder,
             pinned = pinned != 0L,
+            // PKM -->
+            hasUnreadUpdate = hasUnreadUpdate != 0L,
+            // PKM <--
         )
     }
 }

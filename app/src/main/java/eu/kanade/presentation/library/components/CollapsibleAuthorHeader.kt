@@ -36,6 +36,9 @@ fun CollapsibleAuthorHeader(
         bottom = 6.dp,
     ),
     // KMK <--
+    // PKM -->
+    titleTrailingContent: @Composable RowScope.() -> Unit = {},
+    // PKM <--
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -64,8 +67,13 @@ fun CollapsibleAuthorHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .padding(start = 2.dp)
-                    .weight(1f),
+                    // PKM -->
+                    .weight(1f, fill = false),
+                // PKM <--
             )
+            // PKM -->
+            titleTrailingContent()
+            // PKM <--
         }
         actions()
     }

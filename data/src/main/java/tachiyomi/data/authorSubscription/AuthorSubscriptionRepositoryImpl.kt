@@ -58,6 +58,11 @@ class AuthorSubscriptionRepositoryImpl(
                     author_subscriptionQueries.selectLastInsertedRowId()
                 }
             } else {
+                // PKM -->
+                if (existing.source != source) {
+                    author_subscription_result_cacheQueries.deleteBySubscriptionId(existing.id)
+                }
+                // PKM <--
                 author_subscriptionQueries.updateSource(
                     source = source,
                     name = name,
@@ -94,6 +99,9 @@ class AuthorSubscriptionRepositoryImpl(
                     lastRefreshAt = subscription.lastRefreshAt,
                     sortOrder = subscription.sortOrder,
                     pinned = subscription.pinned.toLong(),
+                    // PKM -->
+                    hasUnreadUpdate = subscription.hasUnreadUpdate.toLong(),
+                    // PKM <--
                 )
             }
         }
@@ -236,6 +244,23 @@ class AuthorSubscriptionRepositoryImpl(
             )
         }
     }
+
+    // PKM -->
+    override suspend fun updateHasUnreadUpdate(id: Long, hasUnreadUpdate: Boolean) {
+        handler.await {
+            author_subscriptionQueries.updateHasUnreadUpdate(
+                hasUnreadUpdate = hasUnreadUpdate.toLong(),
+                id = id,
+            )
+        }
+    }
+
+    override suspend fun clearAllUnreadUpdates() {
+        handler.await {
+            author_subscriptionQueries.clearAllUnreadUpdates()
+        }
+    }
+    // PKM <--
 
     private fun Boolean.toLong(): Long {
         return if (this) 1L else 0L

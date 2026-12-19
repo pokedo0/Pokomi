@@ -29,6 +29,12 @@ interface AuthorSubscriptionRepository {
 
     suspend fun updatePinned(id: Long, pinned: Boolean)
 
+    // PKM -->
+    suspend fun updateHasUnreadUpdate(id: Long, hasUnreadUpdate: Boolean)
+
+    suspend fun clearAllUnreadUpdates()
+    // PKM <--
+
     suspend fun deleteById(id: Long)
 
     suspend fun deleteByNormalizedQuery(normalizedQuery: String)

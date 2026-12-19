@@ -24,7 +24,7 @@ fun rememberAuthorNameTranslator(): (String) -> String {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val translator = remember { Injekt.get<AuthorTagTranslator>() }
 
-    val enabled by uiPreferences.translateAuthorNames().collectAsState()
+    val enabled by uiPreferences.translateAuthorNames.collectAsState()
     val translations by translator.translations.collectAsState()
 
     // PKM -->
@@ -44,7 +44,7 @@ fun rememberNamespacedAuthorNameTranslator(): (String, String?) -> String {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val translator = remember { Injekt.get<AuthorTagTranslator>() }
 
-    val enabled by uiPreferences.translateAuthorNames().collectAsState()
+    val enabled by uiPreferences.translateAuthorNames.collectAsState()
     val database by translator.database.collectAsState()
 
     LaunchedEffect(enabled, translator) {
@@ -85,7 +85,7 @@ fun rememberAllNameTranslator(): (String) -> String {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val translator = remember { Injekt.get<AuthorTagTranslator>() }
 
-    val enabled by uiPreferences.translateAuthorNames().collectAsState()
+    val enabled by uiPreferences.translateAuthorNames.collectAsState()
     val database by translator.database.collectAsState()
 
     // PKM -->
@@ -123,7 +123,7 @@ fun rememberTagTranslator(): (String?, String) -> String {
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val translator = remember { Injekt.get<AuthorTagTranslator>() }
 
-    val enabled by uiPreferences.translateAuthorNames().collectAsState()
+    val enabled by uiPreferences.translateAuthorNames.collectAsState()
     val database by translator.database.collectAsState()
 
     LaunchedEffect(enabled, translator) {

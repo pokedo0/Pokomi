@@ -134,7 +134,7 @@ class FollowingScreenModel(
         }
         screenModelScope.launchIO {
             combine(
-                uiPreferences.translateAuthorNames().changes(),
+                uiPreferences.translateAuthorNames.changes(),
                 authorTagTranslator.database,
             ) { enabled, _ -> enabled }
                 .collectLatest { enabled ->

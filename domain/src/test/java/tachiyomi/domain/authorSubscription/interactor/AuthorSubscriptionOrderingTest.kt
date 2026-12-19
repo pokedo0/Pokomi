@@ -405,6 +405,10 @@ class AuthorSubscriptionOrderingTest {
 
         override suspend fun updatePinned(id: Long, pinned: Boolean) = Unit
 
+        override suspend fun updateHasUnreadUpdate(id: Long, hasUnreadUpdate: Boolean) = Unit
+
+        override suspend fun clearAllUnreadUpdates() = Unit
+
         override suspend fun deleteById(id: Long) = Unit
 
         override suspend fun deleteByNormalizedQuery(normalizedQuery: String) = Unit

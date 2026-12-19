@@ -8,7 +8,10 @@ CREATE TABLE author_subscription(
     updated_at INTEGER NOT NULL,
     last_refresh_at INTEGER,
     sort_order INTEGER NOT NULL,
-    pinned INTEGER NOT NULL DEFAULT 0
+    pinned INTEGER NOT NULL DEFAULT 0,
+    -- PKM -->
+    has_unread_update INTEGER NOT NULL DEFAULT 0
+    -- PKM <--
 );
 
 CREATE UNIQUE INDEX author_subscription_normalized_query_index
@@ -61,7 +64,10 @@ INSERT INTO author_subscription(
     updated_at,
     last_refresh_at,
     sort_order,
-    pinned
+    pinned,
+    -- PKM -->
+    has_unread_update
+    -- PKM <--
 )
 VALUES (
     :source,
@@ -72,7 +78,10 @@ VALUES (
     :updatedAt,
     :lastRefreshAt,
     :sortOrder,
-    :pinned
+    :pinned,
+    -- PKM -->
+    :hasUnreadUpdate
+    -- PKM <--
 );
 
 updateSource:
@@ -81,7 +90,10 @@ SET
     source = :source,
     name = :name,
     query = :query,
-    updated_at = :updatedAt
+    updated_at = :updatedAt,
+    -- PKM -->
+    has_unread_update = 0
+    -- PKM <--
 WHERE normalized_query = :normalizedQuery;
 
 updateLastRefreshAt:
@@ -105,6 +117,18 @@ SET
     pinned = :pinned,
     updated_at = :updatedAt
 WHERE _id = :id;
+
+-- PKM -->
+updateHasUnreadUpdate:
+UPDATE author_subscription
+SET has_unread_update = :hasUnreadUpdate
+WHERE _id = :id;
+
+clearAllUnreadUpdates:
+UPDATE author_subscription
+SET has_unread_update = 0
+WHERE has_unread_update != 0;
+-- PKM <--
 
 deleteById:
 DELETE FROM author_subscription

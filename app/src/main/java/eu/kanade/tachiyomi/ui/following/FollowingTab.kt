@@ -16,6 +16,7 @@ import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.following.FollowingScreen
 import eu.kanade.presentation.util.Tab
+import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import tachiyomi.domain.authorSubscription.service.FollowingPreferences
@@ -60,15 +61,32 @@ data object FollowingTab : Tab {
             subscriptions = state.filteredSubscriptions,
             totalSubscriptionCount = state.subscriptions.size,
             results = state.results,
+            // PKM -->
+            isLoading = state.isLoading,
+            filterUnreadOnly = state.filterUnreadOnly,
+            hasUnreadUpdates = state.hasUnreadUpdates,
+            // PKM <--
             searchQuery = state.searchQuery,
             getManga = screenModel::getManga,
             onSearchQueryChange = screenModel::search,
+            // PKM -->
+            onToggleUnreadFilter = screenModel::toggleUnreadFilter,
+            onClearUnreadFilter = screenModel::clearUnreadFilter,
+            onMarkAuthorRead = screenModel::markUpdateRead,
+            onMarkAllRead = screenModel::markAllUpdatesRead,
+            // PKM <--
             onClickManga = { manga -> navigator.push(MangaScreen(manga.id, true)) },
             onLongClickManga = { manga -> navigator.push(MangaScreen(manga.id, true)) },
             onPullRefresh = screenModel::refreshLoaded,
             onRefresh = screenModel::refresh,
             onRefreshAll = screenModel::refreshAll,
+            // PKM -->
+            onStopLoading = screenModel::stopLoading,
+            // PKM <--
             onOpenSearch = { query -> navigator.push(GlobalSearchScreen(query)) },
+            // PKM -->
+            onOpenSourceSearch = { sourceId, query -> navigator.push(BrowseSourceScreen(sourceId, query)) },
+            // PKM <--
             onRankAuthors = { anchorId ->
                 screenModel.onAuthorRankOpened()
                 navigator.push(AuthorRankScreen(anchorId, screenModel::onAuthorRankSaved))

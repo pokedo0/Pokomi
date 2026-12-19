@@ -13,6 +13,8 @@ import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -34,6 +36,7 @@ import tachiyomi.data.source.NoResultsException
 import tachiyomi.domain.authorSubscription.interactor.GetAuthorSubscriptionResultCache
 import tachiyomi.domain.authorSubscription.interactor.GetAuthorSubscriptions
 import tachiyomi.domain.authorSubscription.interactor.UpdateAuthorSubscriptionRefreshTime
+import tachiyomi.domain.authorSubscription.interactor.UpdateAuthorSubscriptionUnreadUpdate
 import tachiyomi.domain.authorSubscription.interactor.UpsertAuthorSubscriptionResultCache
 import tachiyomi.domain.authorSubscription.model.AuthorSubscription
 import tachiyomi.domain.authorSubscription.service.FollowingPreferences
@@ -45,6 +48,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
 import androidx.compose.runtime.State as ComposeState
 
@@ -52,6 +56,9 @@ class FollowingScreenModel(
     private val getAuthorSubscriptions: GetAuthorSubscriptions = Injekt.get(),
     private val getAuthorSubscriptionResultCache: GetAuthorSubscriptionResultCache = Injekt.get(),
     private val updateAuthorSubscriptionRefreshTime: UpdateAuthorSubscriptionRefreshTime = Injekt.get(),
+    // PKM -->
+    private val updateAuthorSubscriptionUnreadUpdate: UpdateAuthorSubscriptionUnreadUpdate = Injekt.get(),
+    // PKM <--
     private val upsertAuthorSubscriptionResultCache: UpsertAuthorSubscriptionResultCache = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
     private val networkToLocalManga: NetworkToLocalManga = Injekt.get(),
@@ -69,6 +76,11 @@ class FollowingScreenModel(
     private var loadedSubscriptionLoadKeys: List<FollowingSubscriptionLoadKey>? = null
     private val serialRecoveringSourceIds = Collections.synchronizedSet(mutableSetOf<Long>())
     private var includeTranslatedAuthorNames = false
+    // PKM -->
+    private val loadGeneration = AtomicLong(0L)
+    private val trackedLoadJobs = Collections.synchronizedSet(mutableSetOf<Job>())
+    private val activeLoadingJobs = Collections.synchronizedSet(mutableSetOf<Job>())
+    // PKM <--
 
     init {
         authorTagTranslator.launchUpdate()
@@ -82,9 +94,31 @@ class FollowingScreenModel(
                 }
                 loadedSubscriptionLoadKeys = loadKeys
                 mutableState.update { current ->
+                    // PKM -->
+                    val validIds = subscriptions.asSequence().map { it.id }.toSet()
+                    val updatedUnreadSessionIds = if (current.filterUnreadOnly) {
+                        current.unreadFilterSessionIds
+                            .filterTo(mutableSetOf()) { it in validIds }
+                            .apply {
+                                subscriptions.forEach { subscription ->
+                                    if (subscription.hasUnreadUpdate) add(subscription.id)
+                                }
+                            }
+                    } else {
+                        emptySet()
+                    }
+                    // PKM <--
                     current.copy(
                         subscriptions = subscriptions,
-                        filteredSubscriptions = filterSubscriptions(subscriptions, current.searchQuery),
+                        // PKM -->
+                        unreadFilterSessionIds = updatedUnreadSessionIds,
+                        filteredSubscriptions = filterSubscriptions(
+                            subscriptions = subscriptions,
+                            query = current.searchQuery,
+                            filterUnreadOnly = current.filterUnreadOnly,
+                            unreadFilterSessionIds = updatedUnreadSessionIds,
+                        ),
+                        // PKM <--
                         results = current.results
                             .filterKeys { id -> subscriptions.any { it.id == id } }
                             .toPersistentMap(),
@@ -106,7 +140,16 @@ class FollowingScreenModel(
                 .collectLatest { enabled ->
                     includeTranslatedAuthorNames = enabled
                     mutableState.update {
-                        it.copy(filteredSubscriptions = filterSubscriptions(it.subscriptions, it.searchQuery))
+                        it.copy(
+                            // PKM -->
+                            filteredSubscriptions = filterSubscriptions(
+                                subscriptions = it.subscriptions,
+                                query = it.searchQuery,
+                                filterUnreadOnly = it.filterUnreadOnly,
+                                unreadFilterSessionIds = it.unreadFilterSessionIds,
+                            ),
+                            // PKM <--
+                        )
                     }
                 }
         }
@@ -161,6 +204,35 @@ class FollowingScreenModel(
         load(state.value.subscriptions.map { it.id }, force = false, reason = "refresh-all")
     }
 
+    // PKM -->
+    fun stopLoading() {
+        val nextGeneration = loadGeneration.incrementAndGet()
+        val jobsToCancel = synchronized(trackedLoadJobs) {
+            trackedLoadJobs.toList().also { trackedLoadJobs.clear() }
+        }
+        synchronized(activeLoadingJobs) {
+            activeLoadingJobs.clear()
+        }
+        trace {
+            "stopLoading generation=$nextGeneration cancelledJobs=${jobsToCancel.size} " +
+                "state=${state.value.results.followingTraceSummary()}"
+        }
+        jobsToCancel.forEach { it.cancel() }
+        sourceRateLimitController.clear()
+        synchronized(serialRecoveringSourceIds) {
+            serialRecoveringSourceIds.clear()
+        }
+        followingLoadingStatus.reset()
+        mutableState.update { current ->
+            current.copy(
+                isLoading = false,
+                sourceRateLimits = persistentMapOf(),
+                results = current.results.stopFollowingLoads(),
+            )
+        }
+    }
+    // PKM <--
+
     fun onAuthorRankOpened() {
         mutableState.update {
             it.copy(activeRankOrderSnapshot = it.subscriptions.toOrderSnapshot())
@@ -207,16 +279,128 @@ class FollowingScreenModel(
         mutableState.update {
             it.copy(
                 searchQuery = query,
-                filteredSubscriptions = filterSubscriptions(it.subscriptions, query),
+                // PKM -->
+                filteredSubscriptions = filterSubscriptions(
+                    subscriptions = it.subscriptions,
+                    query = query,
+                    filterUnreadOnly = it.filterUnreadOnly,
+                    unreadFilterSessionIds = it.unreadFilterSessionIds,
+                ),
+                // PKM <--
             )
         }
     }
 
-    private fun filterSubscriptions(subscriptions: List<AuthorSubscription>, query: String?): List<AuthorSubscription> {
-        val keyword = query?.trim()
-        if (keyword.isNullOrEmpty()) return subscriptions
+    // PKM -->
+    fun toggleUnreadFilter() {
+        mutableState.update { current ->
+            val nextFilterUnreadOnly = !current.filterUnreadOnly
+            val nextSessionIds = if (nextFilterUnreadOnly) {
+                current.subscriptions
+                    .asSequence()
+                    .filter { it.hasUnreadUpdate }
+                    .map { it.id }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+            current.copy(
+                filterUnreadOnly = nextFilterUnreadOnly,
+                unreadFilterSessionIds = nextSessionIds,
+                filteredSubscriptions = filterSubscriptions(
+                    subscriptions = current.subscriptions,
+                    query = current.searchQuery,
+                    filterUnreadOnly = nextFilterUnreadOnly,
+                    unreadFilterSessionIds = nextSessionIds,
+                ),
+            )
+        }
+    }
 
-        return subscriptions.filter { it.matchesFollowingSearch(keyword) }
+    fun clearUnreadFilter() {
+        mutableState.update { current ->
+            if (!current.filterUnreadOnly) {
+                current
+            } else {
+                current.copy(
+                    filterUnreadOnly = false,
+                    unreadFilterSessionIds = emptySet(),
+                    filteredSubscriptions = filterSubscriptions(
+                        subscriptions = current.subscriptions,
+                        query = current.searchQuery,
+                        filterUnreadOnly = false,
+                        unreadFilterSessionIds = emptySet(),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun markUpdateRead(subscriptionId: Long) {
+        val target = state.value.subscriptions.firstOrNull { it.id == subscriptionId } ?: return
+        if (!target.hasUnreadUpdate) return
+
+        mutableState.update { current ->
+            val updatedSubscriptions = current.subscriptions.map {
+                if (it.id == subscriptionId) it.copy(hasUnreadUpdate = false) else it
+            }
+            current.copy(
+                subscriptions = updatedSubscriptions,
+                filteredSubscriptions = filterSubscriptions(
+                    subscriptions = updatedSubscriptions,
+                    query = current.searchQuery,
+                    filterUnreadOnly = current.filterUnreadOnly,
+                    unreadFilterSessionIds = current.unreadFilterSessionIds,
+                ),
+            )
+        }
+        screenModelScope.launchIO {
+            updateAuthorSubscriptionUnreadUpdate.await(subscriptionId, hasUnreadUpdate = false)
+        }
+    }
+
+    fun markAllUpdatesRead() {
+        if (!state.value.hasUnreadUpdates) return
+
+        mutableState.update { current ->
+            val updatedSubscriptions = current.subscriptions.map {
+                if (it.hasUnreadUpdate) it.copy(hasUnreadUpdate = false) else it
+            }
+            current.copy(
+                subscriptions = updatedSubscriptions,
+                filteredSubscriptions = filterSubscriptions(
+                    subscriptions = updatedSubscriptions,
+                    query = current.searchQuery,
+                    filterUnreadOnly = current.filterUnreadOnly,
+                    unreadFilterSessionIds = current.unreadFilterSessionIds,
+                ),
+            )
+        }
+        screenModelScope.launchIO {
+            updateAuthorSubscriptionUnreadUpdate.awaitClearAll()
+        }
+    }
+    // PKM <--
+
+    private fun filterSubscriptions(
+        subscriptions: List<AuthorSubscription>,
+        query: String?,
+        // PKM -->
+        filterUnreadOnly: Boolean = false,
+        unreadFilterSessionIds: Set<Long> = emptySet(),
+        // PKM <--
+    ): List<AuthorSubscription> {
+        // PKM -->
+        val unreadFiltered = if (filterUnreadOnly) {
+            subscriptions.filter { it.hasUnreadUpdate || it.id in unreadFilterSessionIds }
+        } else {
+            subscriptions
+        }
+        // PKM <--
+        val keyword = query?.trim()
+        if (keyword.isNullOrEmpty()) return unreadFiltered
+
+        return unreadFiltered.filter { it.matchesFollowingSearch(keyword) }
     }
 
     private fun AuthorSubscription.matchesFollowingSearch(keyword: String): Boolean {
@@ -272,13 +456,21 @@ class FollowingScreenModel(
             return
         }
 
-        screenModelScope.launchIO {
+        // PKM -->
+        val generation = loadGeneration.get()
+        val job = screenModelScope.launchIO {
+            val currentJob = coroutineContext[Job]
+            if (loadGeneration.get() != generation) return@launchIO
+            // PKM <--
             val cachePolicy = FollowingCachePolicy.fromPreference(followingPreferences.cacheTtlHours().get())
             val subscriptionsWithCache = if (cachePolicy.seedPersistentCache) {
                 seedCache(subscriptionIds, subscriptionsById)
             } else {
                 subscriptionsById
             }
+            // PKM -->
+            if (loadGeneration.get() != generation) return@launchIO
+            // PKM <--
             val refreshCandidates = subscriptionsWithCache
                 .filter { decideLoad(it, force, cachePolicy) == LoadDecision.Refresh }
             val serialRecoverySkippedIds = refreshCandidates
@@ -319,6 +511,10 @@ class FollowingScreenModel(
                 return@launchIO
             }
 
+            // PKM -->
+            if (loadGeneration.get() != generation) return@launchIO
+            // PKM <--
+
             val bannerTotal = state.value.subscriptions.size
             val bannerLoadingIds = subscriptions.map { it.id }
             val bannerSuccessful = state.value.successfulLoadCount(excludingIds = bannerLoadingIds)
@@ -331,6 +527,10 @@ class FollowingScreenModel(
                 successful = bannerSuccessful,
                 loadingIds = bannerLoadingIds,
             )
+            // PKM -->
+            markJobActiveLoading(currentJob, generation)
+            var cancelled = false
+            // PKM <--
             val bannerStartedAt = System.currentTimeMillis()
             trace { "banner after start reason=$reason ${followingLoadingStatus.snapshot.followingTraceLabel()}" }
 
@@ -356,19 +556,32 @@ class FollowingScreenModel(
 
                 subscriptions
                     .map { subscription ->
-                        async { loadOne(subscription) }
+                        async { loadOne(subscription, generation = generation) }
                     }
                     .awaitAll()
+            } catch (e: CancellationException) {
+                // PKM -->
+                cancelled = true
+                throw e
+                // PKM <--
             } finally {
-                delayFollowingBannerFinish(bannerStartedAt, reason)
-                followingLoadingStatus.finish()
-                trace { "banner finish reason=$reason ${followingLoadingStatus.snapshot.followingTraceLabel()}" }
+                // PKM -->
+                unmarkJobActiveLoading(currentJob)
+                if (!cancelled && loadGeneration.get() == generation) {
+                    delayFollowingBannerFinish(bannerStartedAt, reason)
+                    followingLoadingStatus.finish()
+                    trace { "banner finish reason=$reason ${followingLoadingStatus.snapshot.followingTraceLabel()}" }
+                }
+                // PKM <--
             }
             trace {
                 "load completed reason=$reason refreshIds=${subscriptions.map { it.id }.followingTracePreview()} " +
                     "state=${state.value.results.followingTraceSummary()}"
             }
         }
+        // PKM -->
+        trackJob(job, generation)
+        // PKM <--
     }
 
     private suspend fun seedCache(
@@ -441,7 +654,13 @@ class FollowingScreenModel(
     private suspend fun loadOne(
         subscription: AuthorSubscription,
         ignoreSourceRateLimit: Boolean = false,
+        // PKM -->
+        generation: Long = loadGeneration.get(),
+        // PKM <--
     ): SourceLoadResult {
+        // PKM -->
+        if (loadGeneration.get() != generation) return SourceLoadResult.Finished
+        // PKM <--
         trace {
             "loadOne start subscription=${subscription.id} source=${subscription.source} " +
                 "ignoreRateLimit=$ignoreSourceRateLimit current=${state.value.results[subscription.id].followingTraceLabel()}"
@@ -449,12 +668,15 @@ class FollowingScreenModel(
         val source = sourceManager.get(subscription.source) as? CatalogueSource
         if (source == null) {
             trace { "loadOne missing source subscription=${subscription.id} source=${subscription.source}" }
+            // PKM -->
+            if (loadGeneration.get() != generation) return SourceLoadResult.Finished
+            // PKM <--
             updateRefreshFailure(subscription.id, FollowingItemResult.Error(IllegalStateException("Source not found")))
             markFollowingLoadFinishedWithoutSuccess(subscription.id, "missing-source")
             return SourceLoadResult.Finished
         }
 
-        if (shortCircuitRateLimitedSource(subscription, ignoreSourceRateLimit)) {
+        if (shortCircuitRateLimitedSource(subscription, ignoreSourceRateLimit, generation)) {
             trace { "loadOne short-circuited before acquire subscription=${subscription.id} source=${subscription.source}" }
             return SourceLoadResult.Finished
         }
@@ -463,7 +685,7 @@ class FollowingScreenModel(
             semaphore.acquire()
             trace { "loadOne acquired semaphore subscription=${subscription.id} source=${subscription.source}" }
             val titles = try {
-                if (shortCircuitRateLimitedSource(subscription, ignoreSourceRateLimit)) {
+                if (shortCircuitRateLimitedSource(subscription, ignoreSourceRateLimit, generation)) {
                     trace { "loadOne short-circuited after acquire subscription=${subscription.id} source=${subscription.source}" }
                     return SourceLoadResult.Finished
                 }
@@ -473,9 +695,16 @@ class FollowingScreenModel(
                 trace { "loadOne released semaphore subscription=${subscription.id} source=${subscription.source}" }
             }
             trace { "loadOne finished subscription=${subscription.id} source=${subscription.source} titles=${titles.size}" }
-            completeSubscriptionLoad(subscription, titles)
+            completeSubscriptionLoad(subscription, titles, generation)
             return SourceLoadResult.Finished
+        } catch (e: CancellationException) {
+            // PKM -->
+            throw e
+            // PKM <--
         } catch (e: HttpException) {
+            // PKM -->
+            if (loadGeneration.get() != generation) return SourceLoadResult.Finished
+            // PKM <--
             if (e.code != 429) {
                 trace {
                     "loadOne non-429 subscription=${subscription.id} source=${subscription.source} code=${e.code} " +
@@ -495,9 +724,12 @@ class FollowingScreenModel(
                 subscriptionIds = listOf(subscription.id),
                 rateLimit = rateLimit,
             )
-            startSourceRetry(subscription.source)
+            startSourceRetry(subscription.source, generation)
             return SourceLoadResult.RateLimited
         } catch (e: Exception) {
+            // PKM -->
+            if (loadGeneration.get() != generation) return SourceLoadResult.Finished
+            // PKM <--
             trace {
                 "loadOne error subscription=${subscription.id} source=${subscription.source} " +
                     "type=${e::class.simpleName} message=${e.message}"
@@ -519,6 +751,10 @@ class FollowingScreenModel(
             val titles = searchSource(source, subscription, sourceRateLimitRetryDispatcher)
             trace { "probeOne success subscription=${subscription.id} source=${subscription.source} titles=${titles.size}" }
             SourceRetryProbeResult.Success(titles)
+        } catch (e: CancellationException) {
+            // PKM -->
+            throw e
+            // PKM <--
         } catch (e: HttpException) {
             if (e.code == 429) {
                 trace { "probeOne 429 subscription=${subscription.id} source=${subscription.source}" }
@@ -539,7 +775,22 @@ class FollowingScreenModel(
         }
     }
 
-    private suspend fun completeSubscriptionLoad(subscription: AuthorSubscription, titles: List<Manga>) {
+    private suspend fun completeSubscriptionLoad(
+        subscription: AuthorSubscription,
+        titles: List<Manga>,
+        // PKM -->
+        generation: Long = loadGeneration.get(),
+        // PKM <--
+    ) {
+        // PKM -->
+        if (loadGeneration.get() != generation) return
+        val latestSubscription = state.value.subscriptions.firstOrNull { it.id == subscription.id } ?: subscription
+        val previousMangas = (state.value.results[subscription.id] as? FollowingItemResult.Success)?.result
+            ?: getAuthorSubscriptionResultCache.await(listOf(subscription.id)).firstOrNull()?.mangas
+        val detectedNewUpdate = !latestSubscription.hasUnreadUpdate &&
+            hasFollowingNewUpdates(previousMangas = previousMangas, currentMangas = titles)
+        if (loadGeneration.get() != generation) return
+        // PKM <--
         val refreshedAt = System.currentTimeMillis()
         trace { "complete start subscription=${subscription.id} source=${subscription.source} titles=${titles.size}" }
         updateResult(subscription.id, FollowingItemResult.Success(titles))
@@ -558,6 +809,12 @@ class FollowingScreenModel(
         trace {
             "complete refresh time updated subscription=${subscription.id} elapsedMs=${System.currentTimeMillis() - startedAt}"
         }
+        // PKM -->
+        if (detectedNewUpdate && loadGeneration.get() == generation) {
+            updateAuthorSubscriptionUnreadUpdate.await(subscription.id, hasUnreadUpdate = true)
+            trace { "complete detected new update subscription=${subscription.id}" }
+        }
+        // PKM <--
     }
 
     private suspend fun searchSource(
@@ -598,8 +855,14 @@ class FollowingScreenModel(
     private fun shortCircuitRateLimitedSource(
         subscription: AuthorSubscription,
         ignoreSourceRateLimit: Boolean,
+        // PKM -->
+        generation: Long = loadGeneration.get(),
+        // PKM <--
     ): Boolean {
         if (ignoreSourceRateLimit) return false
+        // PKM -->
+        if (loadGeneration.get() != generation) return false
+        // PKM <--
 
         val rateLimit = sourceRateLimitController.join(subscription.source, listOf(subscription.id)) ?: return false
         trace {
@@ -611,7 +874,7 @@ class FollowingScreenModel(
             subscriptionIds = listOf(subscription.id),
             rateLimit = rateLimit,
         )
-        startSourceRetry(subscription.source)
+        startSourceRetry(subscription.source, generation)
         return true
     }
 
@@ -681,7 +944,15 @@ class FollowingScreenModel(
         }
     }
 
-    private fun startSourceRetry(sourceId: Long) {
+    private fun startSourceRetry(
+        sourceId: Long,
+        // PKM -->
+        generation: Long = loadGeneration.get(),
+        // PKM <--
+    ) {
+        // PKM -->
+        if (loadGeneration.get() != generation) return
+        // PKM <--
         if (!sourceRateLimitController.markRetryRunning(sourceId)) {
             trace { "retry not started source=$sourceId already running or missing" }
             return
@@ -702,9 +973,17 @@ class FollowingScreenModel(
         )
         val bannerStartedAt = System.currentTimeMillis()
         trace { "banner after start retry source=$sourceId ${followingLoadingStatus.snapshot.followingTraceLabel()}" }
-        screenModelScope.launchIO {
+        // PKM -->
+        val retryJob = screenModelScope.launchIO {
+            val currentJob = coroutineContext[Job]
+            markJobActiveLoading(currentJob, generation)
+            var cancelled = false
+            // PKM <--
             try {
                 while (true) {
+                    // PKM -->
+                    if (loadGeneration.get() != generation) return@launchIO
+                    // PKM <--
                     val rateLimit = sourceRateLimitController.current(sourceId) ?: run {
                         trace { "retry stop source=$sourceId no current rate limit" }
                         return@launchIO
@@ -716,6 +995,9 @@ class FollowingScreenModel(
                             "pending=${sourceRateLimitController.pendingSubscriptionIds(sourceId).followingTracePreview()}"
                     }
                     delay(delaySeconds * 1000L)
+                    // PKM -->
+                    if (loadGeneration.get() != generation) return@launchIO
+                    // PKM <--
 
                     if (sourceRateLimitController.current(sourceId)?.generation != rateLimit.generation) {
                         trace {
@@ -750,16 +1032,19 @@ class FollowingScreenModel(
                         }
                         SourceRetryProbeResult.RateLimited
                     }
+                    // PKM -->
+                    if (loadGeneration.get() != generation) return@launchIO
+                    // PKM <--
                     when (retryResult) {
                         is SourceRetryProbeResult.Success -> {
                             trace {
                                 "retry probe success source=$sourceId subscription=${retrySubscription.id} " +
                                     "titles=${retryResult.titles.size} generation=${rateLimit.generation}"
                             }
-                            completeSubscriptionLoad(retrySubscription, retryResult.titles)
+                            completeSubscriptionLoad(retrySubscription, retryResult.titles, generation)
                             if (sourceRateLimitController.current(sourceId)?.generation == rateLimit.generation) {
                                 val pendingSubscriptionIds = recoverSourceRateLimit(sourceId, retrySubscription.id, rateLimit.generation)
-                                drainRecoveredSourceSerially(sourceId, pendingSubscriptionIds)
+                                drainRecoveredSourceSerially(sourceId, pendingSubscriptionIds, generation)
                             }
                             return@launchIO
                         }
@@ -771,7 +1056,7 @@ class FollowingScreenModel(
                             updateRefreshFailure(retrySubscription.id, FollowingItemResult.Error(retryResult.throwable))
                             if (sourceRateLimitController.current(sourceId)?.generation == rateLimit.generation) {
                                 val pendingSubscriptionIds = recoverSourceRateLimit(sourceId, retrySubscription.id, rateLimit.generation)
-                                drainRecoveredSourceSerially(sourceId, pendingSubscriptionIds)
+                                drainRecoveredSourceSerially(sourceId, pendingSubscriptionIds, generation)
                             }
                             return@launchIO
                         }
@@ -811,12 +1096,25 @@ class FollowingScreenModel(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                // PKM -->
+                cancelled = true
+                throw e
+                // PKM <--
             } finally {
-                delayFollowingBannerFinish(bannerStartedAt, "retry-$sourceId")
-                followingLoadingStatus.finish()
-                trace { "banner finish retry source=$sourceId ${followingLoadingStatus.snapshot.followingTraceLabel()}" }
+                // PKM -->
+                unmarkJobActiveLoading(currentJob)
+                if (!cancelled && loadGeneration.get() == generation) {
+                    delayFollowingBannerFinish(bannerStartedAt, "retry-$sourceId")
+                    followingLoadingStatus.finish()
+                    trace { "banner finish retry source=$sourceId ${followingLoadingStatus.snapshot.followingTraceLabel()}" }
+                }
+                // PKM <--
             }
         }
+        // PKM -->
+        trackJob(retryJob, generation)
+        // PKM <--
     }
 
     private suspend fun delayFollowingBannerFinish(startedAt: Long, reason: String) {
@@ -882,7 +1180,13 @@ class FollowingScreenModel(
         return activeIds + subscriptionIds
     }
 
-    private suspend fun drainRecoveredSourceSerially(sourceId: Long, subscriptionIds: List<Long>) {
+    private suspend fun drainRecoveredSourceSerially(
+        sourceId: Long,
+        subscriptionIds: List<Long>,
+        // PKM -->
+        generation: Long = loadGeneration.get(),
+        // PKM <--
+    ) {
         if (subscriptionIds.isEmpty()) {
             trace { "serial recovery skipped source=$sourceId no pending subscriptions" }
             return
@@ -894,6 +1198,9 @@ class FollowingScreenModel(
 
         try {
             subscriptionIds.forEachIndexed { index, subscriptionId ->
+                // PKM -->
+                if (loadGeneration.get() != generation) return
+                // PKM <--
                 val subscription = state.value.subscriptions.firstOrNull { it.id == subscriptionId }
                 if (subscription == null) {
                     trace { "serial recovery skip missing subscription source=$sourceId subscription=$subscriptionId" }
@@ -925,9 +1232,12 @@ class FollowingScreenModel(
                             "serial recovery success source=$sourceId subscription=$subscriptionId " +
                                 "titles=${result.titles.size}"
                         }
-                        completeSubscriptionLoad(subscription, result.titles)
+                        completeSubscriptionLoad(subscription, result.titles, generation)
                     }
                     is SourceRetryProbeResult.Error -> {
+                        // PKM -->
+                        if (loadGeneration.get() != generation) return
+                        // PKM <--
                         trace {
                             "serial recovery error source=$sourceId subscription=$subscriptionId " +
                                 "type=${result.throwable::class.simpleName}"
@@ -935,6 +1245,9 @@ class FollowingScreenModel(
                         updateRefreshFailure(subscriptionId, FollowingItemResult.Error(result.throwable))
                     }
                     SourceRetryProbeResult.RateLimited -> {
+                        // PKM -->
+                        if (loadGeneration.get() != generation) return
+                        // PKM <--
                         val remainingIds = subscriptionIds.drop(index)
                         val rateLimit = sourceRateLimitController.open(sourceId, remainingIds)
                         trace {
@@ -947,7 +1260,7 @@ class FollowingScreenModel(
                             subscriptionIds = remainingIds,
                             rateLimit = rateLimit,
                         )
-                        startSourceRetry(sourceId)
+                        startSourceRetry(sourceId, generation)
                         return
                     }
                 }
@@ -1027,8 +1340,63 @@ class FollowingScreenModel(
         }
     }
 
+    // PKM -->
+    private fun trackJob(job: Job, generation: Long) {
+        if (loadGeneration.get() != generation) {
+            job.cancel()
+            return
+        }
+        trackedLoadJobs += job
+        if (loadGeneration.get() != generation) {
+            trackedLoadJobs -= job
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion {
+            trackedLoadJobs -= job
+            if (activeLoadingJobs.remove(job)) {
+                syncLoadingState()
+            }
+        }
+    }
+
+    private fun markJobActiveLoading(job: Job?, generation: Long) {
+        if (job == null || loadGeneration.get() != generation) return
+        if (activeLoadingJobs.add(job)) {
+            if (loadGeneration.get() != generation) {
+                activeLoadingJobs.remove(job)
+                return
+            }
+            syncLoadingState()
+        }
+    }
+
+    private fun unmarkJobActiveLoading(job: Job?) {
+        if (job != null && activeLoadingJobs.remove(job)) {
+            syncLoadingState()
+        }
+    }
+
+    private fun syncLoadingState() {
+        val loading = synchronized(activeLoadingJobs) { activeLoadingJobs.isNotEmpty() }
+        mutableState.update { current ->
+            if (current.isLoading == loading) current else current.copy(isLoading = loading)
+        }
+    }
+    // PKM <--
+
     override fun onDispose() {
         super.onDispose()
+        // PKM -->
+        loadGeneration.incrementAndGet()
+        synchronized(trackedLoadJobs) {
+            trackedLoadJobs.toList().also { trackedLoadJobs.clear() }
+        }.forEach { it.cancel() }
+        synchronized(activeLoadingJobs) {
+            activeLoadingJobs.clear()
+        }
+        sourceRateLimitController.clear()
+        // PKM <--
         followingLoadingStatus.reset()
     }
 
@@ -1041,13 +1409,25 @@ class FollowingScreenModel(
         val subscriptions: List<AuthorSubscription> = emptyList(),
         val filteredSubscriptions: List<AuthorSubscription> = emptyList(),
         val searchQuery: String? = null,
+        // PKM -->
+        val filterUnreadOnly: Boolean = false,
+        val unreadFilterSessionIds: Set<Long> = emptySet(),
+        // PKM <--
         val results: PersistentMap<Long, FollowingItemResult> = persistentMapOf(),
+        // PKM -->
+        val isLoading: Boolean = false,
+        // PKM <--
         val sourceRateLimits: PersistentMap<Long, FollowingSourceRateLimit> = persistentMapOf(),
         val activeRankOrderSnapshot: List<AuthorRankOrderSnapshotItem>? = null,
         val pendingRankAnchorId: Long? = null,
         val pendingRankOrderSnapshot: List<AuthorRankOrderSnapshotItem>? = null,
         val highlightedAuthorId: Long? = null,
-    )
+    ) {
+        // PKM -->
+        val hasUnreadUpdates: Boolean
+            get() = subscriptions.any { it.hasUnreadUpdate }
+        // PKM <--
+    }
 
     companion object {
         private const val TRACE_TAG = "FollowingTrace"
@@ -1113,6 +1493,54 @@ internal fun isFollowingLoadInFlight(result: FollowingItemResult?): Boolean {
         -> false
     }
 }
+
+// PKM -->
+internal fun PersistentMap<Long, FollowingItemResult>.stopFollowingLoads(): PersistentMap<Long, FollowingItemResult> {
+    return mutate { updated ->
+        for ((id, result) in this) {
+            when (result) {
+                FollowingItemResult.Loading,
+                is FollowingItemResult.RateLimited,
+                -> updated.remove(id)
+                is FollowingItemResult.Success -> if (result.refreshing) {
+                    updated[id] = result.copy(refreshing = false)
+                }
+                FollowingItemResult.Stalled,
+                is FollowingItemResult.Error,
+                -> Unit
+            }
+        }
+    }
+}
+
+internal fun hasFollowingNewUpdates(
+    previousMangas: List<Manga>?,
+    currentMangas: List<Manga>,
+): Boolean {
+    if (previousMangas == null || currentMangas.isEmpty()) return false
+    if (previousMangas.isEmpty()) return true
+
+    val previousUrls = previousMangas.asSequence().map { it.url }.toSet()
+    var firstNewIndex = -1
+    var lastRetainedIndex = -1
+    var retainedCount = 0
+
+    currentMangas.forEachIndexed { index, manga ->
+        if (manga.url in previousUrls) {
+            retainedCount += 1
+            lastRetainedIndex = index
+        } else if (firstNewIndex == -1) {
+            firstNewIndex = index
+        }
+    }
+
+    if (firstNewIndex == -1) return false
+    if (lastRetainedIndex == -1) return true
+    if (firstNewIndex < lastRetainedIndex) return true
+
+    return retainedCount >= previousUrls.size
+}
+// PKM <--
 
 private fun FollowingItemResult?.followingTraceLabel(): String {
     return when (this) {

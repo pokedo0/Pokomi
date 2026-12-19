@@ -11,6 +11,9 @@ data class AuthorSubscription(
     val lastRefreshAt: Long?,
     val sortOrder: Long,
     val pinned: Boolean,
+    // PKM -->
+    val hasUnreadUpdate: Boolean = false,
+    // PKM <--
 ) {
     companion object {
         fun normalizeQuery(query: String): String {

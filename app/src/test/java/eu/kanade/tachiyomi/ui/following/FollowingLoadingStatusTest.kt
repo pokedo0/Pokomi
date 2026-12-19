@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.ui.following
 
 import io.kotest.matchers.shouldBe
+import kotlinx.collections.immutable.persistentMapOf
 import org.junit.jupiter.api.Test
 import tachiyomi.data.source.NoResultsException
+import tachiyomi.domain.manga.model.Manga
 import java.io.IOException
 
 class FollowingLoadingStatusTest {
@@ -235,4 +237,70 @@ class FollowingLoadingStatusTest {
         isFollowingLoadInFlight(FollowingItemResult.Error(IOException("network"))) shouldBe false
         isFollowingLoadInFlight(FollowingItemResult.Stalled) shouldBe false
     }
+
+    // PKM -->
+    @Test
+    fun `stopFollowingLoads clears in-flight loads and keeps existing results`() {
+        val cachedManga = Manga.create().copy(id = 100L, ogTitle = "Cached")
+        val error = IOException("network")
+        val initial = persistentMapOf<Long, FollowingItemResult>(
+            1L to FollowingItemResult.Loading,
+            2L to FollowingItemResult.RateLimited(sourceId = 10L, attempt = 2, max = 6),
+            3L to FollowingItemResult.Success(listOf(cachedManga), refreshing = true),
+            4L to FollowingItemResult.Success(listOf(cachedManga), refreshing = false),
+            5L to FollowingItemResult.Error(error),
+            6L to FollowingItemResult.Stalled,
+        )
+
+        val stopped = initial.stopFollowingLoads()
+
+        stopped shouldBe persistentMapOf(
+            3L to FollowingItemResult.Success(listOf(cachedManga), refreshing = false),
+            4L to FollowingItemResult.Success(listOf(cachedManga), refreshing = false),
+            5L to FollowingItemResult.Error(error),
+            6L to FollowingItemResult.Stalled,
+        )
+    }
+
+    @Test
+    fun `hasFollowingNewUpdates detects genuine new works without false positives`() {
+        fun manga(url: String) = Manga.create().copy(url = url)
+
+        // First load establishes baseline
+        hasFollowingNewUpdates(previousMangas = null, currentMangas = listOf(manga("/1"), manga("/2"))) shouldBe false
+
+        // Empty -> non-empty is a new update
+        hasFollowingNewUpdates(previousMangas = emptyList(), currentMangas = listOf(manga("/1"))) shouldBe true
+
+        // New work prepended (most common newest-first sources)
+        hasFollowingNewUpdates(
+            previousMangas = listOf(manga("/2"), manga("/1")),
+            currentMangas = listOf(manga("/3"), manga("/2"), manga("/1")),
+        ) shouldBe true
+
+        // Reorder without new works is not an update
+        hasFollowingNewUpdates(
+            previousMangas = listOf(manga("/1"), manga("/2")),
+            currentMangas = listOf(manga("/2"), manga("/1")),
+        ) shouldBe false
+
+        // Old work deleted and older backfilled work appears only at tail is not an update
+        hasFollowingNewUpdates(
+            previousMangas = listOf(manga("/3"), manga("/2"), manga("/1")),
+            currentMangas = listOf(manga("/3"), manga("/1"), manga("/0")),
+        ) shouldBe false
+
+        // New work appended when no previous works were lost (e.g. ascending order) is an update
+        hasFollowingNewUpdates(
+            previousMangas = listOf(manga("/1"), manga("/2")),
+            currentMangas = listOf(manga("/1"), manga("/2"), manga("/3")),
+        ) shouldBe true
+
+        // Completely replaced page is an update
+        hasFollowingNewUpdates(
+            previousMangas = listOf(manga("/1"), manga("/2")),
+            currentMangas = listOf(manga("/3"), manga("/4")),
+        ) shouldBe true
+    }
+    // PKM <--
 }

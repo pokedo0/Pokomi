@@ -13,6 +13,7 @@ import tachiyomi.domain.authorSubscription.interactor.MoveAuthorSubscriptionToTo
 import tachiyomi.domain.authorSubscription.interactor.ReorderAuthorSubscriptions
 import tachiyomi.domain.authorSubscription.interactor.ToggleAuthorSubscriptionPinned
 import tachiyomi.domain.authorSubscription.interactor.UpdateAuthorSubscriptionRefreshTime
+import tachiyomi.domain.authorSubscription.interactor.UpdateAuthorSubscriptionUnreadUpdate
 import tachiyomi.domain.authorSubscription.interactor.UpsertAuthorSubscription
 import tachiyomi.domain.authorSubscription.interactor.UpsertAuthorSubscriptionResultCache
 import tachiyomi.domain.authorSubscription.repository.AuthorSubscriptionRepository
@@ -42,6 +43,9 @@ class KMKDomainModule : InjektModule {
         addFactory { UpsertAuthorSubscriptionResultCache(get()) }
         addFactory { DeleteAuthorSubscription(get(), get()) }
         addFactory { UpdateAuthorSubscriptionRefreshTime(get()) }
+        // PKM -->
+        addFactory { UpdateAuthorSubscriptionUnreadUpdate(get()) }
+        // PKM <--
         addFactory { ReorderAuthorSubscriptions(get(), get()) }
         addFactory { MoveAuthorSubscriptionToTop(get(), get()) }
         addFactory { MoveAuthorSubscriptionToBottom(get(), get()) }

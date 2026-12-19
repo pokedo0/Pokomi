@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -51,6 +52,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.sample
 import logcat.LogPriority
 import logcat.logcat
@@ -203,12 +205,25 @@ fun VerticalFastScroller(
             // Thumb alpha
             val alpha = remember { Animatable(0f) }
             val isThumbVisible = alpha.value > 0f
+            // PKM -->
+            val thumbTouchVerticalPaddingPx = with(LocalDensity.current) { ThumbTouchVerticalPadding.toPx() }
+            LaunchedEffect(isThumbDragged) {
+                if (isThumbDragged) {
+                    alpha.snapTo(1f)
+                } else if (alpha.value > 0f) {
+                    scrolled.tryEmit(Unit)
+                }
+            }
+            // PKM <--
             LaunchedEffect(scrolled, alpha) {
                 scrolled
                     .sample(100)
                     .collectLatest {
                         if (thumbAllowed()) {
                             alpha.snapTo(1f)
+                            // PKM -->
+                            snapshotFlow { isThumbDragged }.first { !it }
+                            // PKM <--
                             delay(ScrollBarVisibilityDurationMillis)
                             alpha.animateTo(0f, animationSpec = ImmediateFadeOutAnimationSpec)
                         } else {
@@ -219,13 +234,17 @@ fun VerticalFastScroller(
 
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(0, thumbOffsetY.roundToInt()) }
+                    // PKM -->
+                    .offset { IntOffset(0, (thumbOffsetY - thumbTouchVerticalPaddingPx).roundToInt()) }
+                    // PKM <--
                     .then(
                         // Recompose opts
-                        if (isThumbVisible && !listState.isScrollInProgress) {
+                        // PKM -->
+                        if (isThumbVisible) {
                             Modifier.draggable(
                                 interactionSource = dragInteractionSource,
                                 orientation = Orientation.Vertical,
+                                startDragImmediately = true,
                                 state = rememberDraggableState { delta ->
                                     val newOffsetY = thumbOffsetY + delta
                                     thumbOffsetY = newOffsetY.coerceIn(
@@ -237,18 +256,27 @@ fun VerticalFastScroller(
                         } else {
                             Modifier
                         },
+                        // PKM <--
                     )
                     .then(
                         // Exclude thumb from gesture area only when needed
-                        if (isThumbVisible && !isThumbDragged && !listState.isScrollInProgress) {
+                        // PKM -->
+                        if (isThumbVisible && !isThumbDragged) {
+                            // PKM <--
                             Modifier.systemGestureExclusion()
                         } else {
                             Modifier
                         },
                     )
+                    // PKM -->
+                    .padding(
+                        start = ThumbTouchStartPadding,
+                        end = ThumbTouchEndPadding + endContentPadding,
+                        top = ThumbTouchVerticalPadding,
+                        bottom = ThumbTouchVerticalPadding,
+                    )
                     .height(ThumbLength)
-                    .padding(horizontal = 8.dp)
-                    .padding(end = endContentPadding)
+                    // PKM <--
                     .width(ThumbThickness)
                     .alpha(alpha.value)
                     .background(color = thumbColor, shape = ThumbShape),
@@ -433,12 +461,25 @@ fun VerticalGridFastScroller(
             // Thumb alpha
             val alpha = remember { Animatable(0f) }
             val isThumbVisible = alpha.value > 0f
+            // PKM -->
+            val thumbTouchVerticalPaddingPx = with(LocalDensity.current) { ThumbTouchVerticalPadding.toPx() }
+            LaunchedEffect(isThumbDragged) {
+                if (isThumbDragged) {
+                    alpha.snapTo(1f)
+                } else if (alpha.value > 0f) {
+                    scrolled.tryEmit(Unit)
+                }
+            }
+            // PKM <--
             LaunchedEffect(scrolled, alpha) {
                 scrolled
                     .sample(100)
                     .collectLatest {
                         if (thumbAllowed()) {
                             alpha.snapTo(1f)
+                            // PKM -->
+                            snapshotFlow { isThumbDragged }.first { !it }
+                            // PKM <--
                             delay(ScrollBarVisibilityDurationMillis)
                             alpha.animateTo(0f, animationSpec = ImmediateFadeOutAnimationSpec)
                         } else {
@@ -449,13 +490,17 @@ fun VerticalGridFastScroller(
 
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(0, thumbOffsetY.roundToInt()) }
+                    // PKM -->
+                    .offset { IntOffset(0, (thumbOffsetY - thumbTouchVerticalPaddingPx).roundToInt()) }
+                    // PKM <--
                     .then(
                         // Recompose opts
-                        if (isThumbVisible && !state.isScrollInProgress) {
+                        // PKM -->
+                        if (isThumbVisible) {
                             Modifier.draggable(
                                 interactionSource = dragInteractionSource,
                                 orientation = Orientation.Vertical,
+                                startDragImmediately = true,
                                 state = rememberDraggableState { delta ->
                                     val newOffsetY = thumbOffsetY + delta
                                     thumbOffsetY = newOffsetY.coerceIn(
@@ -467,17 +512,27 @@ fun VerticalGridFastScroller(
                         } else {
                             Modifier
                         },
+                        // PKM <--
                     )
                     .then(
                         // Exclude thumb from gesture area only when needed
-                        if (isThumbVisible && !isThumbDragged && !state.isScrollInProgress) {
+                        // PKM -->
+                        if (isThumbVisible && !isThumbDragged) {
+                            // PKM <--
                             Modifier.systemGestureExclusion()
                         } else {
                             Modifier
                         },
                     )
+                    // PKM -->
+                    .padding(
+                        start = ThumbTouchStartPadding,
+                        end = ThumbTouchEndPadding + endContentPadding,
+                        top = ThumbTouchVerticalPadding,
+                        bottom = ThumbTouchVerticalPadding,
+                    )
                     .height(ThumbLength)
-                    .padding(end = endContentPadding)
+                    // PKM <--
                     .width(ThumbThickness)
                     .alpha(alpha.value)
                     .background(color = thumbColor, shape = ThumbShape),
@@ -538,6 +593,11 @@ object Scroller {
 
 private val ThumbLength = 48.dp
 private val ThumbThickness = 12.dp
+// PKM -->
+private val ThumbTouchStartPadding = 12.dp
+private val ThumbTouchEndPadding = 8.dp
+private val ThumbTouchVerticalPadding = 8.dp
+// PKM <--
 private val ThumbShape = RoundedCornerShape(ThumbThickness / 2)
 private val ScrollBarVisibilityDurationMillis = 2000L
 private val ImmediateFadeOutAnimationSpec = tween<Float>(

@@ -72,4 +72,20 @@ class FollowingSourceRateLimitControllerTest {
         controller.current(sourceId = 1) shouldBe newRateLimit
         controller.pendingSubscriptionIds(sourceId = 1) shouldContainExactly listOf(20L, 30L)
     }
+
+    // PKM -->
+    @Test
+    fun `clear removes all active rate limits and pending queues`() {
+        val controller = FollowingSourceRateLimitController(maxAttempts = 6)
+
+        controller.open(sourceId = 1, subscriptionIds = listOf(10, 20))
+        controller.open(sourceId = 2, subscriptionIds = listOf(30))
+        controller.clear()
+
+        controller.current(sourceId = 1) shouldBe null
+        controller.current(sourceId = 2) shouldBe null
+        controller.pendingSubscriptionIds(sourceId = 1) shouldBe emptyList()
+        controller.pendingSubscriptionIds(sourceId = 2) shouldBe emptyList()
+    }
+    // PKM <--
 }

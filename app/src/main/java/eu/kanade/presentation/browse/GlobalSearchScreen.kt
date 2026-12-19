@@ -2,6 +2,7 @@ package eu.kanade.presentation.browse
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import eu.kanade.domain.source.model.installedExtension
 import eu.kanade.presentation.browse.components.GlobalSearchCardRow
@@ -36,6 +38,7 @@ import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.pkm.PKMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.domain.source.model.Source as DomainSource
 
 @Composable
@@ -52,6 +55,9 @@ fun GlobalSearchScreen(
     onLongClickItem: (Manga) -> Unit,
     // KMK -->
     subscribedSourceId: Long?,
+    // PKM -->
+    isSubscriptionLoaded: Boolean = true,
+    // PKM <--
     onClickSubscribeSource: (Source) -> Unit,
     // KMK <--
     // KMK -->
@@ -128,6 +134,9 @@ fun GlobalSearchScreen(
                 // KMK -->
                 showSubscriptionAction = !state.searchQuery.isNullOrBlank(),
                 subscribedSourceId = subscribedSourceId,
+                // PKM -->
+                isSubscriptionLoaded = isSubscriptionLoaded,
+                // PKM <--
                 onClickSubscribeSource = onClickSubscribeSource,
                 // KMK <--
                 // KMK -->
@@ -174,21 +183,27 @@ internal fun GlobalSearchContent(
     // KMK -->
     showSubscriptionAction: Boolean = false,
     subscribedSourceId: Long? = null,
+    // PKM -->
+    isSubscriptionLoaded: Boolean = true,
+    // PKM <--
     onClickSubscribeSource: ((Source) -> Unit)? = null,
     // KMK <--
     // KMK -->
     selection: List<Manga>,
     // KMK <--
 ) {
+    // PKM -->
+    if (!isSubscriptionLoaded) {
+        LoadingScreen(modifier = Modifier.padding(contentPadding))
+        return
+    }
+    val sortedItems = remember(items, subscribedSourceId) {
+        prioritizeSubscribedSource(items, subscribedSourceId)
+    }
+    // PKM <--
     LazyColumn(
         contentPadding = contentPadding,
     ) {
-        val sortedItems = if (subscribedSourceId == null) {
-            items.toList()
-        } else {
-            items.toList().sortedBy { (source, _) -> source.id != subscribedSourceId }
-        }
-
         sortedItems.forEach { (source, result) ->
             item(key = "global-search-${source.id}") {
                 // KMK -->
@@ -266,3 +281,15 @@ internal fun GlobalSearchContent(
         }
     }
 }
+
+// PKM -->
+internal fun prioritizeSubscribedSource(
+    items: Map<Source, SearchItemResult>,
+    subscribedSourceId: Long?,
+): List<Pair<Source, SearchItemResult>> {
+    if (subscribedSourceId == null) {
+        return items.toList()
+    }
+    return items.toList().sortedBy { (source, _) -> source.id != subscribedSourceId }
+}
+// PKM <--

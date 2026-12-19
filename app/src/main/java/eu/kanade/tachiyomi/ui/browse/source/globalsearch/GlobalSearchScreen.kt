@@ -25,7 +25,6 @@ import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.authorSubscription.interactor.DeleteAuthorSubscription
-import tachiyomi.domain.authorSubscription.interactor.GetAuthorSubscriptions
 import tachiyomi.domain.authorSubscription.interactor.UpsertAuthorSubscription
 import tachiyomi.domain.authorSubscription.model.AuthorSubscription
 import tachiyomi.i18n.MR
@@ -62,15 +61,19 @@ class GlobalSearchScreen(
         }
         // KMK -->
         val scope = rememberCoroutineScope()
-        val getAuthorSubscriptions = remember { Injekt.get<GetAuthorSubscriptions>() }
         val upsertAuthorSubscription = remember { Injekt.get<UpsertAuthorSubscription>() }
         val deleteAuthorSubscription = remember { Injekt.get<DeleteAuthorSubscription>() }
-        val authorSubscriptions by getAuthorSubscriptions.subscribeAll().collectAsState(initial = emptyList())
+        // PKM -->
+        val authorSubscriptions by screenModel.authorSubscriptions.collectAsState()
+        val isSubscriptionLoaded = authorSubscriptions != null
+        // PKM <--
         var pendingUnsubscribeQuery by remember { mutableStateOf<String?>(null) }
         val normalizedSearchQuery = state.searchQuery?.let { AuthorSubscription.normalizeQuery(it) }
-        val activeSubscription = authorSubscriptions.firstOrNull {
+        // PKM -->
+        val activeSubscription = authorSubscriptions?.firstOrNull {
             it.normalizedQuery == normalizedSearchQuery
         }
+        // PKM <--
         // KMK <--
 
         // KMK -->
@@ -116,6 +119,9 @@ class GlobalSearchScreen(
                 },
                 // KMK -->
                 subscribedSourceId = activeSubscription?.source,
+                // PKM -->
+                isSubscriptionLoaded = isSubscriptionLoaded,
+                // PKM <--
                 onClickSubscribeSource = { source ->
                     val query = state.searchQuery?.trim().orEmpty()
                     if (query.isNotBlank()) {

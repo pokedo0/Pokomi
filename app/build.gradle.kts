@@ -31,8 +31,8 @@ android {
         applicationId = "app.pokomi"
 
         // PKM -->
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 82
-        versionName = (project.findProperty("versionName") as? String)?.removePrefix("v") ?: "1.14.2"
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 84
+        versionName = (project.findProperty("versionName") as? String)?.removePrefix("v") ?: "1.14.3"
         // PKM <--
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")

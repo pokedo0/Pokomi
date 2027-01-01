@@ -33,6 +33,46 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 - **Fix:** when the composable leaves composition (a `DisposableEffect` over the screen), destroy every window's `webView`.
 - **Upstream:** not fixed; mihon/main's dispose logic is unchanged, including after its Navigation 3 rewrite (`c0d3aeaeb5`).
 
+## Other apps on the device can tunnel through the WebView proxy while it's on
+
+- **Severity:** minor (only while a Cloudflare solve or the WebView screen is open, and the other app gains only Komikku's network identity)
+- **Where:** `TunnelServer` in `core/common/src/main/kotlin/eu/kanade/tachiyomi/network/WebViewProxy.kt`.
+- **What happens:** while `WebViewProxy` is held, `TunnelServer` listens on a random port of `127.0.0.1` and accepts a `CONNECT` to nearly any host and port from any local client, with no authentication. Loopback, link-local and multicast targets are refused, and at most 128 connections are open at a time, so it can't use up Komikku's threads and file descriptors. Another app on the device that finds the port can relay its own connections through Komikku, to the internet, to servers on the local network and to servers on the device's own network address. Its traffic then leaves as Komikku's: per-app firewall, VPN or data-saver rules meant for it apply Komikku's instead.
+- **How to hit it:** open a source's site in WebView, find the listening port (for example by trying the ports of `127.0.0.1`), and send it `CONNECT example.com:443`.
+- **Why it isn't fixed:** decided on 2026-12-21 and again on 2026-12-26 (review of komikku-app/komikku#2127). An app needs the `INTERNET` permission to reach the port at all, so it can already make every one of these connections directly and gains only Komikku's network identity. Each way to close it breaks something users need, while the proxy is on:
+  - Refusing local addresses, the device's own included: self-hosted servers there stop loading in the WebView screen.
+  - Accepting only `CONNECT` to port 443: HTTPS sites on other ports stop loading in the WebView screen.
+  - Asking for a `Proxy-Authorization` secret: every WebView of the app has to answer the proxy's challenge, and ones that extensions create don't, so their HTTPS pages fail.
+- **Fix:** none planned, for the reasons above. The connection limit stays: it stops another app from crashing Komikku, and normal use stays well below it.
+- **Upstream:** not applicable; the proxy is Komikku's own, ported from Anikku `ad80399b` (komikku-app/anikku#376, for komikku-app/anikku#375), and neither mihon nor SY has one.
+
+## Cookies removed with `AndroidCookieJar.remove` come back if the app is killed right after
+
+- **Severity:** minor (only when the app is killed within moments of clearing cookies)
+- **Where:** `remove` in `core/common/src/main/kotlin/eu/kanade/tachiyomi/network/AndroidCookieJar.kt`, called by "Clear cookies" in `WebViewScreenModel`, `WebViewActivity` and `ExtensionDetailsScreenModel`, by `DiscordLoginScreen` and by `CloudflareInterceptor`.
+- **What happens:** `remove` expires the cookies in `CookieManager` but never calls `CookieManager.flush()`, so the change stays in memory until the WebView's cookie store writes to disk on its own schedule. If the app is killed before that, the next start reads the removed cookies back from disk.
+- **How to hit it:** open a source's site in WebView, choose "Clear cookies", force-stop the app right away and open the site again: its cookies, `cf_clearance` included, are back.
+- **Fix:** call `CookieManager.flush()` after removing. It blocks on disk I/O, and the WebView screen calls `remove` on the main thread, so flush from a background thread there.
+- **Upstream:** not fixed; mihon/main and SY master don't flush in `remove` either.
+
+## Source login cookies are written to logcat with Extra logging, in release builds too
+
+- **Severity:** minor (only with the EH log level set to Extra, which release builds default to Minimal for, and only if a full logcat or an Android bug report is then shared)
+- **Where:** the `HttpLoggingInterceptor` in `clientBuilder` in `core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt`, which Komikku adds under `EHLogLevel.isExtraLogging()` rather than only in debug builds.
+- **What happens:** it logs every request's headers. `Authorization` and the token query parameters are redacted, but `Cookie` and `Set-Cookie` aren't, so session cookies such as E-Hentai's `ipb_pass_hash` and other sources' login cookies reach logcat. They don't reach the log files in the storage folder, as OkHttp's default logger writes to logcat and not to XLog, nor the crash logs users share from the app, which only hold error lines (`logcat *:E`).
+- **How to hit it:** in a release build, set the log level to Extra, restart the app, browse ExHentai, and read `adb logcat`: the requests' `Cookie` lines hold `ipb_member_id` and `ipb_pass_hash`.
+- **Fix:** none planned: the cookies are kept on purpose, as they show whether `cf_clearance` was sent or replaced when a Cloudflare solve fails. `redactHeader("Cookie")` and `redactHeader("Set-Cookie")` outside debug builds would close it, at the cost of that detail in logcats from users on release builds.
+- **Upstream:** not applicable; mihon and SY log headers only in debug builds.
+
+## A clearance earned in the WebView screen is lost if a background solve's challenge fails meanwhile
+
+- **Severity:** race (only when the site is solved by hand during the up to 30 s of a background solve whose own challenge then reports a failure)
+- **Where:** the end of `resolveWithWebView` in `core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt`.
+- **What happens:** when a background solve gives up, a new `cf_clearance` is kept and tried, as the WebView screen may have earned it. When Cloudflare reports the background challenge as failed (`challengeFailed`), any clearance is removed instead, whoever earned it, so the source stays blocked although the user just solved it.
+- **How to hit it:** let a source on a challenged site load in the background, solve the challenge by hand in the WebView screen meanwhile, and have the background challenge fail after that.
+- **Fix:** send the request with the new clearance first, and only remove it if the site challenges it again. That has to happen after the host's write lock is released, or a source's interceptor waiting for its own request can hang (see `intercept`), the Android user agent attempt then has to compare with the new clearance instead of the old one, and requests that wait for the solve must not each solve it again when the clearance turns out to be bad.
+- **Upstream:** not fixed; mihon/main and SY master remove the clearance after any failed solve, and Anikku has the same code as Komikku.
+
 ## `CloudflareInterceptor.hostLocks` is never pruned
 
 - **Severity:** leak (small)
@@ -126,6 +166,15 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 - **Not fixed in komikku-app/komikku's chore/source-id-matching:** the problem predates that branch (class-name matching had it too), and the fix changes how the map is filled, beyond replacing class names with IDs.
 - **Upstream:** not fixed; SY master fills the map the same way.
 
+## A cold start loads every installed extension on the main thread, twice
+
+- **Severity:** performance (grows with the number of installed extensions; with 272 of them a Galaxy Note 10+ took 36 s from process start to the first frame, about 30 s of it here)
+- **Where:** `init` and `initExtensions` in `app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt`, `loadExtensions` in `app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt`, and `checkForUpdates` in `app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt`, called from the "Extensions updates" `LaunchedEffect` in `MainActivity`.
+- **What happens:** `ExtensionManager`'s `init` calls `initExtensions()`, so the thread that first asks Injekt for it, the main thread on a normal start, runs `ExtensionLoader.loadExtensions`. That function is `runBlocking { extPkgs.map { async { loadExtension(...) } }.awaitAll() }`: `async` without a dispatcher runs on the blocked thread, so the extensions load one after another (class loader, sources, icon). Then `MainActivity` calls `ExtensionApi().checkForUpdates(context)` on the main dispatcher on every cold start (since `79c978898f`), and only its `findExtensions()` moves to IO: its own `ExtensionLoader.loadExtensions(context)` loads everything again on the main thread, after the first frame was requested. Any process death in the background (see the storage provider one fixed in `EnhancedFilePrinter`, a crash, a trim) therefore shows as a long freeze when the app is reopened.
+- **How to hit it:** install a few hundred extensions, force-stop the app and open it. `adb logcat` shows `Displayed .../MainActivity: +36s` and `Davey! duration=14750ms`, with the `Unsupported class loader` lines of every extension on the main thread, in two runs.
+- **Fix:** pick mihon `5fa5f7e159` (below). For the second pass, take the installed extensions from `ExtensionManager.installedExtensionsFlow` in `checkForUpdates` instead of loading them again, or at least wrap the call in `withIOContext`.
+- **Upstream:** mihon `5fa5f7e159` "Load extensions off the main thread (#3788)" (SY `b884b203a1`) fixes the first pass and is not picked yet; its follow-up `270b78ba95` "Wait for extensions to load before the list is propagated (#3841)" goes with it. The second pass is removed by mihon `fdc2d40a1d` "Reload extensions when relevant settings are updated (#3954)", which passes the extensions `ExtensionManager` already loaded to `checkForUpdates`; that commit sits on a chain of unpicked ones (Metro DI `b2015d1ef3`, `5fadea61e7`, `7f342ca076`, `0fbaa1ecec`, `0e0bc6972a`, `e6d8efe6f8`), so only its `checkForUpdates` part can be taken early. mihon/main has since reworked the loader further (`b15af71b94` loads the icons through Coil) and no longer has `ExtensionApi`.
+
 ## Switching the global search filter refetches results that were waiting for the next batch
 
 - **Severity:** minor (a few extra network requests)
@@ -145,3 +194,27 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 - **Fix:** replace the rethrow with `ensureActive()` (or `currentCoroutineContext().ensureActive()` in a plain `suspend fun`), so only the coroutine's own cancellation is rethrown and the extension's one is handled as a failure, as global search, the deep link screen and MangaDex Random do since komikku-app/komikku#2068.
 - **Not fixed in komikku-app/komikku#2068:** that PR fixes crashes; these stop an operation without crashing, mostly in upstream code, and each needs its own check of what a failure there should do.
 - **Upstream:** not fixed; `Downloader` rethrows the same way in mihon/main and SY master, and so do `MergedSource` and the merge in `MangaScreen` in SY master.
+
+## Sync can take an entry's library state from a stale time after migration 49
+
+- **Severity:** minor (needs conflicting changes made on two devices before they updated, with one of them not synced before then)
+- **Where:** `data/src/main/sqldelight/tachiyomi/migrations/49.sqm`, and the merge in `mergeMangaLists` in `app/src/main/java/eu/kanade/tachiyomi/data/sync/service/SyncService.kt`, which takes the library state from the side with the newer `favoriteModifiedAt`.
+- **What happens:** migration 49 can't recover every real library time from the stored data, so the first sync after updating can settle three cases the wrong way:
+  - **Migrated entries:** migration 49 replaces the refresh-stamped times of library entries with their `date_added`, but `MigrateMangaUseCase` keeps the old entry's `dateAdded` when migrating with replace. So the new entry's time is the date it was first added on the old source, not the migration time, and a removal made on the other device in between wins and drops the entry from this device's library once that removal has reached the sync file (migration 49 clears one that hasn't, see the next case).
+  - **Removals made before updating:** migration 49 clears the time on every entry outside the library, since before migration 48 opening a page stamped one there too, and those stamps can't be told apart from removals. Sync doesn't send an entry without a time, so a removal not synced before updating comes back from a device that still has the entry in its library. This also clears the real times of removals made since migration 48 on v1.14.2 and preview builds, and stops syncing the reading progress of entries outside the library until they're added or removed again.
+  - **Page opens already synced:** the clear only reaches this device's database. The sync file keeps every entry a past sync wrote to it, stale times included, and the merge keeps entries that only the file has, so a page-open stamp that a sync uploaded before updating, or that a device not updated yet still sends, can still be newer than this device's add time (from `date_added`, see migrated entries) and drop the entry from its library. With sync running on app start or library update, most stamps made before updating are already in the file.
+- **How to hit it:**
+  - Migrated entries: on device 1, migrate an entry to X with replace and don't sync. On device 2, remove X after its original add date but before the migration, and sync. Update device 1 and sync: X leaves its library.
+  - Removals: on device 1, remove X and don't sync, while device 2 still has X in its library. Update both and sync: X is back in device 1's library.
+  - Page opens: on device 1, add X and don't sync. On device 2, still on v1.14.1, open X's page without adding it, then sync (or sync later from v1.14.2, which no longer stamps opens but still sends the old stamp). Update device 1 and sync: X leaves its library.
+- **Fix:** none from stored data, which doesn't record the migration time or tell a page open from a removal, and the sync file doesn't record which build wrote a time either. Only times stamped before migration 49 runs on every syncing device are affected: since then the trigger stamps the time of each add and removal, a migration included.
+- **Upstream:** not applicable; `favorite_modified_at` sync is Komikku's.
+
+## A waiting Discord request keeps the closed reader in memory
+
+- **Severity:** leak (one closed `ReaderActivity` for up to about 30 s, only while Discord is slow to answer)
+- **Where:** `updateDiscordRPC` in `app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt`, which passes `this@ReaderActivity` as `context` to `DiscordRPCService.setReaderActivity` and `setScreen`.
+- **What happens:** `setReaderActivity` holds the context while it waits for the cover's Discord address in `discordScope`, which isn't tied to the activity, and the request in `RPCExternalAsset.getDiscordUri` can't be cancelled. If the reader is closed meanwhile, it stays in memory until the request ends, at most OkHttp's 30 s read timeout. `DiscordThumbnailCache` makes this rarer, since a cover already known isn't asked for again.
+- **How to hit it:** with Rich Presence on and a slow connection to Discord, open a chapter of an entry not opened before in this run of the app and close the reader right away; a heap dump within 30 s still has the `ReaderActivity`.
+- **Fix:** not simply `applicationContext`: the context is used for the presence texts, and on Android 12 and older the app's own language (`AppCompatDelegate.setApplicationLocales`) only applies to activities, so the texts would fall back to the system language. Resolve the texts with the activity before launching, or pass a context made with `createConfigurationContext` for the app's locales. The service's own context, used after a start or restart, has the same language problem on those versions.
+- **Upstream:** not fixed; Anikku has the same leak in its player (komikku-app/anikku#387 logged it there), and mihon and SY have no Rich Presence.

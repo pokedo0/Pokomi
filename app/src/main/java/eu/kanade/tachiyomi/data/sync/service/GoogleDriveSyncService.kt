@@ -10,6 +10,7 @@ import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeToken
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential
 import com.google.api.client.googleapis.auth.oauth2.GoogleTokenResponse
+import com.google.api.client.googleapis.json.GoogleJsonResponseException
 import com.google.api.client.http.InputStreamContent
 import com.google.api.client.http.javanet.NetHttpTransport
 import com.google.api.client.json.gson.GsonFactory
@@ -18,6 +19,7 @@ import com.google.api.services.drive.DriveScopes
 import com.google.api.services.drive.model.File
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
@@ -27,6 +29,7 @@ import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.pkm.PKMR
 import tachiyomi.i18n.sy.SYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -35,6 +38,37 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+
+// PKM -->
+class GoogleDriveAuthException(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
+internal fun GoogleJsonResponseException.isInsufficientDrivePermissions(): Boolean {
+    if (statusCode != 403) return false
+    val reasons = details?.errors?.mapNotNull { it.reason }.orEmpty()
+    if (reasons.any { it.equals("insufficientPermissions", ignoreCase = true) }) {
+        return true
+    }
+    val text = buildString {
+        details?.message?.let { append(it).append(' ') }
+        message?.let { append(it) }
+    }
+    return text.contains("insufficientPermissions", ignoreCase = true) ||
+        text.contains("Insufficient Permission", ignoreCase = true) ||
+        text.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT", ignoreCase = true)
+}
+
+internal fun hasRequiredDriveSyncScope(scopeHeader: String?): Boolean {
+    val grantedScopes = scopeHeader
+        ?.split(' ')
+        ?.filter { it.isNotBlank() }
+        ?.toSet()
+        ?: return true
+    return DriveScopes.DRIVE_APPDATA in grantedScopes
+}
+// PKM <--
 
 class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: SyncPreferences) : SyncService(
     context,
@@ -96,10 +130,40 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
             pushSyncData(syncData)
             return syncData.backup
+            // PKM -->
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GoogleDriveAuthException) {
+            throw e
+        } catch (e: GoogleJsonResponseException) {
+            if (e.isInsufficientDrivePermissions()) {
+                googleDriveService.clearTokens()
+                logcat(LogPriority.ERROR, e, "SyncService") {
+                    "Google Drive sync missing required permissions"
+                }
+                throw GoogleDriveAuthException(
+                    context.stringResource(PKMR.strings.google_drive_missing_permissions),
+                    e,
+                )
+            }
+            if (e.statusCode == 401) {
+                googleDriveService.clearTokens()
+                logcat(LogPriority.ERROR, e, "SyncService") {
+                    "Google Drive access token rejected (401)"
+                }
+                throw GoogleDriveAuthException(
+                    context.stringResource(PKMR.strings.google_drive_auth_expired),
+                    e,
+                )
+            }
+            val detailMessage = e.details?.message ?: e.message ?: "Google Drive error (${e.statusCode})"
+            logcat(LogPriority.ERROR, e, "SyncService") { "Error syncing: $detailMessage" }
+            throw Exception(detailMessage, e)
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, "SyncService") { "Error syncing: ${e.message}" }
-            return null
+            logcat(LogPriority.ERROR, e, "SyncService") { "Error syncing: ${e.message}" }
+            throw e
         }
+        // PKM <--
     }
 
     // KMK -->
@@ -224,22 +288,26 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
 
             return fileList
         } catch (e: Exception) {
-            logcat(LogPriority.ERROR, throwable = e) { "Error no sync data found in appData folder" }
-            return mutableListOf()
+            logcat(LogPriority.ERROR, throwable = e) { "Error listing sync data in appData folder" }
+            // PKM -->
+            throw e
+            // PKM <--
         }
     }
 
     suspend fun deleteSyncDataFromGoogleDrive(): DeleteSyncDataStatus {
-        val drive = googleDriveService.driveService
-
-        if (drive == null) {
+        // PKM -->
+        if (syncPreferences.googleDriveRefreshToken.get().isBlank()) {
             logcat(LogPriority.ERROR) { "Google Drive service not initialized" }
             return DeleteSyncDataStatus.NOT_INITIALIZED
         }
-        googleDriveService.refreshToken()
 
         return withIOContext {
             try {
+                googleDriveService.refreshToken()
+                val drive = googleDriveService.driveService
+                    ?: return@withIOContext DeleteSyncDataStatus.NOT_INITIALIZED
+
                 val appDataFileList = getAppDataFileList(drive)
 
                 if (appDataFileList.isEmpty()) {
@@ -262,6 +330,7 @@ class GoogleDriveSyncService(context: Context, json: Json, syncPreferences: Sync
                 DeleteSyncDataStatus.ERROR
             }
         }
+        // PKM <--
     }
 }
 
@@ -333,8 +402,22 @@ class GoogleDriveService(private val context: Context) {
             .setApprovalPrompt("force")
             .build()
     }
+    // PKM -->
+    internal fun clearTokens() {
+        syncPreferences.googleDriveAccessToken.set("")
+        syncPreferences.googleDriveRefreshToken.set("")
+        driveService = null
+    }
+    // PKM <--
+
     internal suspend fun refreshToken() = withIOContext {
         val refreshToken = syncPreferences.googleDriveRefreshToken.get()
+
+        // PKM -->
+        if (refreshToken.isBlank()) {
+            throw GoogleDriveAuthException(context.stringResource(SYMR.strings.google_drive_not_signed_in))
+        }
+        // PKM <--
 
         val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
         val secrets = GoogleClientSecrets.load(
@@ -348,31 +431,42 @@ class GoogleDriveService(private val context: Context) {
             .setClientSecrets(secrets)
             .build()
 
-        if (refreshToken == "") {
-            throw Exception(context.stringResource(SYMR.strings.google_drive_not_signed_in))
-        }
-
         credential.refreshToken = refreshToken
 
         try {
             credential.refreshToken()
+            // PKM -->
             val newAccessToken = credential.accessToken
+            if (newAccessToken.isNullOrBlank()) {
+                clearTokens()
+                throw GoogleDriveAuthException(context.stringResource(PKMR.strings.google_drive_auth_expired))
+            }
+            val currentRefreshToken = credential.refreshToken ?: refreshToken
             // Save the new access token
             syncPreferences.googleDriveAccessToken.set(newAccessToken)
-            setupGoogleDriveService(newAccessToken, credential.refreshToken)
+            setupGoogleDriveService(newAccessToken, currentRefreshToken)
+            // PKM <--
         } catch (e: TokenResponseException) {
-            if (e.details.error == "invalid_grant") {
-                // The refresh token is invalid, prompt the user to sign in again
+            // PKM -->
+            if (e.details?.error == "invalid_grant") {
+                // The refresh token is invalid, clear stale tokens and prompt the user to sign in again
+                clearTokens()
                 this@GoogleDriveService.logcat(LogPriority.ERROR, throwable = e) {
                     "Refresh token is invalid, prompt user to sign in again"
                 }
-                throw e.message?.let { Exception(it, e) } ?: Exception("Unknown error", e)
+                throw GoogleDriveAuthException(
+                    context.stringResource(PKMR.strings.google_drive_auth_expired),
+                    e,
+                )
             } else {
                 // Token refresh failed; handle this situation
-                this@GoogleDriveService.logcat(LogPriority.ERROR) { "Failed to refresh access token ${e.message}" }
-                this@GoogleDriveService.logcat(LogPriority.ERROR) { "Google Drive sync will be disabled" }
-                throw e.message?.let { Exception(it, e) } ?: Exception("Unknown error", e)
+                val detailMessage = e.details?.errorDescription ?: e.message ?: "Unknown error"
+                this@GoogleDriveService.logcat(LogPriority.ERROR, throwable = e) {
+                    "Failed to refresh access token: $detailMessage"
+                }
+                throw Exception(detailMessage, e)
             }
+            // PKM <--
         } catch (e: IOException) {
             // Token refresh failed; handle this situation
             this@GoogleDriveService.logcat(LogPriority.ERROR, throwable = e) { "Failed to refresh access token" }
@@ -426,25 +520,46 @@ class GoogleDriveService(private val context: Context) {
         onSuccess: () -> Unit,
         onFailure: (String) -> Unit,
     ) {
-        val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
-        val secrets = GoogleClientSecrets.load(
-            jsonFactory,
-            context.assets.open("client_secrets.json").reader(),
-        )
-
-        val tokenResponse: GoogleTokenResponse = GoogleAuthorizationCodeTokenRequest(
-            NetHttpTransport(),
-            jsonFactory,
-            secrets.installed.clientId,
-            secrets.installed.clientSecret,
-            authorizationCode,
-            REDIRECT_URI,
-        ).setGrantType("authorization_code").execute()
-
+        // PKM -->
         try {
+            val jsonFactory: GsonFactory = GsonFactory.getDefaultInstance()
+            val secrets = GoogleClientSecrets.load(
+                jsonFactory,
+                context.assets.open("client_secrets.json").reader(),
+            )
+
+            val tokenResponse: GoogleTokenResponse = GoogleAuthorizationCodeTokenRequest(
+                NetHttpTransport(),
+                jsonFactory,
+                secrets.installed.clientId,
+                secrets.installed.clientSecret,
+                authorizationCode,
+                REDIRECT_URI,
+            ).setGrantType("authorization_code").execute()
+
+            if (!hasRequiredDriveSyncScope(tokenResponse.scope)) {
+                clearTokens()
+                logcat(LogPriority.ERROR) {
+                    "Google Drive login completed without required appDataFolder scope: ${tokenResponse.scope}"
+                }
+                activity.runOnUiThread {
+                    onFailure(context.stringResource(PKMR.strings.google_drive_missing_permissions))
+                }
+                return
+            }
+
             // Save the access token and refresh token
             val accessToken = tokenResponse.accessToken
             val refreshToken = tokenResponse.refreshToken
+                ?: syncPreferences.googleDriveRefreshToken.get().takeIf { it.isNotBlank() }
+
+            if (accessToken.isNullOrBlank() || refreshToken.isNullOrBlank()) {
+                clearTokens()
+                activity.runOnUiThread {
+                    onFailure(context.stringResource(PKMR.strings.google_drive_auth_expired))
+                }
+                return
+            }
 
             // Save the tokens to SyncPreferences
             syncPreferences.googleDriveAccessToken.set(accessToken)
@@ -462,5 +577,6 @@ class GoogleDriveService(private val context: Context) {
                 onFailure(e.localizedMessage ?: "Unknown error")
             }
         }
+        // PKM <--
     }
 }

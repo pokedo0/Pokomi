@@ -693,6 +693,40 @@ class NotificationReceiver : BroadcastReceiver() {
         }
         // KMK <--
 
+        // PKM -->
+        internal fun openDataSettingsPendingActivity(context: Context, notificationId: Int = -1): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Constants.SHORTCUT_DATA_SETTINGS
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (notificationId > -1) {
+                    putExtra("notificationId", notificationId)
+                }
+            }
+            return PendingIntent.getActivity(
+                context,
+                1,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        internal fun googleDriveSignInPendingActivity(context: Context, notificationId: Int = -1): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Constants.SHORTCUT_GOOGLE_DRIVE_SIGN_IN
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (notificationId > -1) {
+                    putExtra("notificationId", notificationId)
+                }
+            }
+            return PendingIntent.getActivity(
+                context,
+                2,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        // PKM <--
+
         /**
          * Returns [PendingIntent] that cancels a backup restore job.
          *

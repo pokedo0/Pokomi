@@ -48,4 +48,10 @@
     <string name="library_author_group_artist_or_group">画师 + 社团</string>
     <string name="pref_previews_column_count">预览列数</string>
     <string name="pref_previews_column_count_auto">自动</string>
+    <string name="google_drive_auth_expired">Google 云端硬盘登录已过期，请重新登录并勾选全部权限。</string>
+    <string name="google_drive_missing_permissions">未授予 Google 云端硬盘权限，请重新登录并勾选全部权限框。</string>
+    <string name="google_drive_sign_in_action">重新登录</string>
+    <string name="sync_open_settings_action">同步设置</string>
+    <string name="pref_google_drive_signed_in_summary">已登录</string>
+    <string name="pref_google_drive_not_signed_in_summary">未登录 — 点击授权，请勾选全部权限框</string>
 </resources>

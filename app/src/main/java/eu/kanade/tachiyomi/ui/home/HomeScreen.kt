@@ -204,6 +204,10 @@ object HomeScreen : Screen() {
                             } else if (it.toMangadexSettings) {
                                 navigator.push(SettingsScreen(SettingsScreen.Destination.Mangadex))
                                 // KMK <--
+                                // PKM -->
+                            } else if (it.toDataSettings) {
+                                navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage))
+                                // PKM <--
                             }
                         }
                     }
@@ -358,6 +362,9 @@ object HomeScreen : Screen() {
             val toLibraryUpdateErrors: Boolean = false,
             val toMangadexSettings: Boolean = false,
             // KMK <--
+            // PKM -->
+            val toDataSettings: Boolean = false,
+            // PKM <--
         ) : Tab
     }
 }

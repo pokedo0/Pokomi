@@ -23,4 +23,9 @@ object Constants {
     const val SHORTCUT_LIBRARY_UPDATE_ERRORS = "eu.kanade.tachiyomi.SHOW_LIBRARY_UPDATE_ERRORS"
     const val SHORTCUT_MANGADEX_SETTINGS = "eu.kanade.tachiyomi.SHOW_MANGADEX_SETTINGS"
     // KMK <--
+
+    // PKM -->
+    const val SHORTCUT_DATA_SETTINGS = "eu.kanade.tachiyomi.SHOW_DATA_SETTINGS"
+    const val SHORTCUT_GOOGLE_DRIVE_SIGN_IN = "eu.kanade.tachiyomi.GOOGLE_DRIVE_SIGN_IN"
+    // PKM <--
 }

@@ -48,4 +48,10 @@
     <string name="library_author_group_artist_or_group">Artist + group</string>
     <string name="pref_previews_column_count">Previews column count</string>
     <string name="pref_previews_column_count_auto">Auto</string>
+    <string name="google_drive_auth_expired">Google Drive sign-in expired. Please sign in again and allow all requested permissions.</string>
+    <string name="google_drive_missing_permissions">Google Drive permissions were not granted. Please sign in again and check all permission boxes.</string>
+    <string name="google_drive_sign_in_action">Sign in again</string>
+    <string name="sync_open_settings_action">Sync settings</string>
+    <string name="pref_google_drive_signed_in_summary">Signed in</string>
+    <string name="pref_google_drive_not_signed_in_summary">Not signed in — tap to sign in and allow all permissions</string>
 </resources>

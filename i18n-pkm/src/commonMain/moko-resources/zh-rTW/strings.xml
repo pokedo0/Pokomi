@@ -48,4 +48,10 @@
     <string name="library_author_group_artist_or_group">畫師 + 社團</string>
     <string name="pref_previews_column_count">預覽欄數</string>
     <string name="pref_previews_column_count_auto">自動</string>
+    <string name="google_drive_auth_expired">Google 雲端硬碟登入已過期，請重新登入並勾選全部權限。</string>
+    <string name="google_drive_missing_permissions">未授予 Google 雲端硬碟權限，請重新登入並勾選全部權限框。</string>
+    <string name="google_drive_sign_in_action">重新登入</string>
+    <string name="sync_open_settings_action">同步設定</string>
+    <string name="pref_google_drive_signed_in_summary">已登入</string>
+    <string name="pref_google_drive_not_signed_in_summary">未登入 — 點擊授權，請勾選全部權限框</string>
 </resources>

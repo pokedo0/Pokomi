@@ -3,7 +3,9 @@ package eu.kanade.tachiyomi.ui.setting.track
 import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
+import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
+import eu.kanade.tachiyomi.util.system.cancelNotification
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.i18n.sy.SYMR
@@ -21,6 +23,9 @@ class GoogleDriveLoginActivity : BaseOAuthLoginActivity() {
                     code,
                     this@GoogleDriveLoginActivity,
                     onSuccess = {
+                        // PKM -->
+                        cancelNotification(Notifications.ID_SYNC_COMPLETE)
+                        // PKM <--
                         Toast.makeText(
                             this@GoogleDriveLoginActivity,
                             stringResource(SYMR.strings.google_drive_login_success),

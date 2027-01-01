@@ -15,10 +15,12 @@ import androidx.work.WorkerParameters
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.SyncStatus
 import eu.kanade.tachiyomi.data.notification.Notifications
+import eu.kanade.tachiyomi.data.sync.service.GoogleDriveAuthException
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -56,8 +58,14 @@ class SyncDataJob(private val context: Context, workerParams: WorkerParameters) 
             SyncManager(context).syncData()
             Result.success()
         } catch (e: Exception) {
+            // PKM -->
+            if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e)
-            notifier.showSyncError(e.message)
+            notifier.showSyncError(
+                error = e.message,
+                requiresGoogleDriveReAuth = e is GoogleDriveAuthException,
+            )
+            // PKM <--
             Result.success() // try again next time
         } finally {
             // KMK -->

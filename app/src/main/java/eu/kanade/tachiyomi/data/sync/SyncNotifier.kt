@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.pkm.PKMR
 import tachiyomi.i18n.sy.SYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -86,12 +87,43 @@ class SyncNotifier(private val context: Context) {
         return builder
     }
 
-    fun showSyncError(error: String?) {
+    // PKM -->
+    fun showSyncError(
+        error: String?,
+        requiresGoogleDriveReAuth: Boolean = false,
+    ) {
         context.cancelNotification(Notifications.ID_SYNC_PROGRESS)
 
         with(completeNotificationBuilder) {
+            clearActions()
             setContentTitle(context.stringResource(SYMR.strings.sync_error))
             setContentText(error)
+            setStyle(error?.let { NotificationCompat.BigTextStyle().bigText(it) })
+            setAutoCancel(true)
+            setContentIntent(
+                NotificationReceiver.openDataSettingsPendingActivity(
+                    context,
+                    Notifications.ID_SYNC_COMPLETE,
+                ),
+            )
+            if (requiresGoogleDriveReAuth) {
+                addAction(
+                    R.drawable.ic_refresh_24dp,
+                    context.stringResource(PKMR.strings.google_drive_sign_in_action),
+                    NotificationReceiver.googleDriveSignInPendingActivity(
+                        context,
+                        Notifications.ID_SYNC_COMPLETE,
+                    ),
+                )
+            }
+            addAction(
+                R.drawable.ic_sync_24dp,
+                context.stringResource(PKMR.strings.sync_open_settings_action),
+                NotificationReceiver.openDataSettingsPendingActivity(
+                    context,
+                    Notifications.ID_SYNC_COMPLETE,
+                ),
+            )
 
             show(Notifications.ID_SYNC_COMPLETE)
         }
@@ -101,10 +133,20 @@ class SyncNotifier(private val context: Context) {
         context.cancelNotification(Notifications.ID_SYNC_PROGRESS)
 
         with(completeNotificationBuilder) {
+            clearActions()
             setContentTitle(context.stringResource(SYMR.strings.sync_complete))
             setContentText(message)
+            setStyle(null)
+            setAutoCancel(true)
+            setContentIntent(
+                NotificationReceiver.openDataSettingsPendingActivity(
+                    context,
+                    Notifications.ID_SYNC_COMPLETE,
+                ),
+            )
 
             show(Notifications.ID_SYNC_COMPLETE)
         }
     }
+    // PKM <--
 }

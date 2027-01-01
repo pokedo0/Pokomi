@@ -85,6 +85,7 @@ import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
+import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
@@ -104,6 +105,7 @@ import eu.kanade.tachiyomi.util.system.isDebugBuildType
 import eu.kanade.tachiyomi.util.system.isNavigationBarNeedsScrim
 import eu.kanade.tachiyomi.util.system.isPreviewBuildType
 import eu.kanade.tachiyomi.util.system.isReleaseBuildType
+import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.updaterEnabled
 import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.debug.DebugToggles
@@ -136,6 +138,7 @@ import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.domain.release.model.Release
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
@@ -730,6 +733,26 @@ class MainActivity : BaseActivity() {
                 HomeScreen.Tab.More(toDownloads = false, toMangadexSettings = true)
             }
             // KMK <--
+            // PKM -->
+            Constants.SHORTCUT_DATA_SETTINGS -> {
+                navigator.popUntilRoot()
+                HomeScreen.Tab.More(toDownloads = false, toDataSettings = true)
+            }
+            Constants.SHORTCUT_GOOGLE_DRIVE_SIGN_IN -> {
+                navigator.popUntilRoot()
+                runCatching {
+                    startActivity(Injekt.get<GoogleDriveService>().getSignInIntent())
+                }.onFailure { e ->
+                    toast(
+                        stringResource(
+                            SYMR.strings.google_drive_login_failed,
+                            e.localizedMessage ?: "Unknown error",
+                        ),
+                    )
+                }
+                HomeScreen.Tab.More(toDownloads = false, toDataSettings = true)
+            }
+            // PKM <--
             Intent.ACTION_SEARCH, Intent.ACTION_SEND, "com.google.android.gms.actions.SEARCH_ACTION" -> {
                 // If the intent match the "standard" Android search intent
                 // or the Google-specific search intent (triggered by saying or typing "search *query* on *Tachiyomi*" in Google Search/Google Assistant)

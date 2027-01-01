@@ -94,6 +94,7 @@ import tachiyomi.domain.storage.service.StorageManager.Companion.directoryAccess
 import tachiyomi.domain.storage.service.StoragePreferences
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
+import tachiyomi.i18n.pkm.PKMR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -644,7 +645,9 @@ object SettingsDataScreen : SearchableSettings {
         val preferences = when (syncServiceType) {
             SyncManager.SyncService.NONE -> emptyList()
             SyncManager.SyncService.SYNCYOMI -> getSelfHostPreferences(syncPreferences)
-            SyncManager.SyncService.GOOGLE_DRIVE -> getGoogleDrivePreferences()
+            // PKM -->
+            SyncManager.SyncService.GOOGLE_DRIVE -> getGoogleDrivePreferences(syncPreferences)
+            // PKM <--
             // KMK -->
             SyncManager.SyncService.WEB_DAV -> getWebDavPreferences(syncPreferences)
             // KMK <--
@@ -676,17 +679,41 @@ object SettingsDataScreen : SearchableSettings {
         )
     }
 
+    // PKM -->
     @Composable
-    private fun getGoogleDrivePreferences(): List<Preference> {
+    private fun getGoogleDrivePreferences(syncPreferences: SyncPreferences): List<Preference> {
+        // PKM <--
         val context = LocalContext.current
         val googleDriveSync = Injekt.get<GoogleDriveService>()
+        // PKM -->
+        val refreshToken by syncPreferences.googleDriveRefreshToken.collectAsState()
+        val isSignedIn = refreshToken.isNotBlank()
+        // PKM <--
         return listOf(
             Preference.PreferenceItem.TextPreference(
                 title = stringResource(SYMR.strings.pref_google_drive_sign_in),
+                // PKM -->
+                subtitle = stringResource(
+                    if (isSignedIn) {
+                        PKMR.strings.pref_google_drive_signed_in_summary
+                    } else {
+                        PKMR.strings.pref_google_drive_not_signed_in_summary
+                    },
+                ),
                 onClick = {
-                    val intent = googleDriveSync.getSignInIntent()
-                    context.startActivity(intent)
+                    runCatching {
+                        val intent = googleDriveSync.getSignInIntent()
+                        context.startActivity(intent)
+                    }.onFailure { e ->
+                        context.toast(
+                            context.stringResource(
+                                SYMR.strings.google_drive_login_failed,
+                                e.localizedMessage ?: "Unknown error",
+                            ),
+                        )
+                    }
                 },
+                // PKM <--
             ),
             getGoogleDrivePurge(),
         )

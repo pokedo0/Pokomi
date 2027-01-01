@@ -73,25 +73,58 @@ Built on top of **Komikku**, **TachiyomiSY**, and **Mihon**, Pokomi focuses on e
 
 ### Core Experience: Following Feed & Enhanced Details
 
-<div align="center">
-
-| Following Feed &amp; `NEW` Unread Filter | One-Tap Author Follow &amp; Hitomi Gallery |
-| :---: | :---: |
-| <img src="./.github/readme-images/Edit_app_screenshot_manga_gallery_04ce17fc%20(1).jpg" alt="Following tab with NEW unread update filter" width="420" /> | <img src="./.github/readme-images/Screenshot_20270101-221924-display-0.png.jpg" alt="Hitomi manga detail with author follow buttons and preview grid" width="420" /> |
-| Browse followed authors in horizontal rows and filter unread updates with **NEW** | Follow artists/circles directly from manga info with translated tags and multi-column page previews |
-
-</div>
+<table>
+  <thead>
+    <tr>
+      <th width="50%" align="center">Following Feed &amp; <code>NEW</code> Unread Filter</th>
+      <th width="50%" align="center">One-Tap Author Follow &amp; Hitomi Gallery</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="50%" align="center" valign="top">
+        <img src="./.github/readme-images/Edit_app_screenshot_manga_gallery_04ce17fc%20(1).jpg" alt="Following tab with NEW unread update filter" width="100%" />
+      </td>
+      <td width="50%" align="center" valign="top">
+        <img src="./.github/readme-images/Screenshot_20270101-221924-display-0.png.jpg" alt="Hitomi manga detail with author follow buttons and preview grid" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td width="50%" align="center">Browse followed authors in horizontal rows and filter unread updates with <strong>NEW</strong></td>
+      <td width="50%" align="center">Follow artists/circles directly from manga info with translated tags and multi-column page previews</td>
+    </tr>
+  </tbody>
+</table>
 
 ### Organization & Search
 
-<div align="center">
-
-| Author Grouping Modes | Bilingual Author Search | Author Management |
-| :---: | :---: | :---: |
-| <img src="./.github/readme-images/Snipaste_2027-01-01_23-10-36.jpg" alt="Library grouped by author with subdivision modes" width="280" /> | <img src="./.github/readme-images/Screenshot_20270101-214952-display-0.png.jpg" alt="Bilingual author search" width="280" /> | <img src="./.github/readme-images/Screenshot_20270101-215032-display-0.png.jpg" alt="Author management and pinning" width="280" /> |
-| Collapsible author groups with **Artist / Group / Artist + group** modes | Match native & romanized author names via EhTagTranslation | Drag-to-reorder, pin, and move-to-top/bottom in one place |
-
-</div>
+<table>
+  <thead>
+    <tr>
+      <th width="33%" align="center">Author Grouping Modes</th>
+      <th width="34%" align="center">Bilingual Author Search</th>
+      <th width="33%" align="center">Author Management</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="33%" align="center" valign="top">
+        <img src="./.github/readme-images/Snipaste_2027-01-01_23-10-36.jpg" alt="Library grouped by author with subdivision modes" width="100%" />
+      </td>
+      <td width="34%" align="center" valign="top">
+        <img src="./.github/readme-images/Screenshot_20270101-214952-display-0.png.jpg" alt="Bilingual author search" width="100%" />
+      </td>
+      <td width="33%" align="center" valign="top">
+        <img src="./.github/readme-images/Screenshot_20270101-215032-display-0.png.jpg" alt="Author management and pinning" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td width="33%" align="center">Collapsible author groups with <strong>Artist / Group / Artist + group</strong> modes</td>
+      <td width="34%" align="center">Match native &amp; romanized author names via EhTagTranslation</td>
+      <td width="33%" align="center">Drag-to-reorder, pin, and move-to-top/bottom in one place</td>
+    </tr>
+  </tbody>
+</table>
 
 ---
 

@@ -73,25 +73,58 @@ Pokomi 在完整继承 **Komikku / TachiyomiSY / Mihon** 全部能力的基础�
 
 ### 核心体验：关注追更与详情增强
 
-<div align="center">
-
-| 关注动态 &amp; `NEW` 未读筛选 | 详情页一键订阅 &amp; Hitomi 预览墙 |
-| :---: | :---: |
-| <img src="./.github/readme-images/Edit_app_screenshot_manga_gallery_04ce17fc%20(1).jpg" alt="关注页与 NEW 未读漫画筛选" width="420" /> | <img src="./.github/readme-images/Screenshot_20270101-221924-display-0.png.jpg" alt="Hitomi 漫画详情页、作者订阅与页面预览墙" width="420" /> |
-| 独立「关注」页横向浏览作者作品，右上角 **NEW** 一键筛选未读作品 | 画师/社团旁点爱心即可订阅，集成中文标签翻译与可调列数的页面缩略图预览 |
-
-</div>
+<table>
+  <thead>
+    <tr>
+      <th width="50%" align="center">关注动态 &amp; <code>NEW</code> 未读筛选</th>
+      <th width="50%" align="center">详情页一键订阅 &amp; Hitomi 预览墙</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="50%" align="center" valign="top">
+        <img src="./.github/readme-images/Edit_app_screenshot_manga_gallery_04ce17fc%20(1).jpg" alt="关注页与 NEW 未读漫画筛选" width="100%" />
+      </td>
+      <td width="50%" align="center" valign="top">
+        <img src="./.github/readme-images/Screenshot_20270101-221924-display-0.png.jpg" alt="Hitomi 漫画详情页、作者订阅与页面预览墙" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td width="50%" align="center">独立「关注」页横向浏览作者作品，右上角 <strong>NEW</strong> 一键筛选未读作品</td>
+      <td width="50%" align="center">画师/社团旁点爱心即可订阅，集成中文标签翻译与可调列数的页面缩略图预览</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 高效整理与检索
 
-<div align="center">
-
-| 书架作者分组细分 | 双语作者搜索 | 集中式作者管理 |
-| :---: | :---: | :---: |
-| <img src="./.github/readme-images/Snipaste_2027-01-01_23-10-36.jpg" alt="书架按作者分组与作者分组细分" width="280" /> | <img src="./.github/readme-images/Screenshot_20270101-214952-display-0.png.jpg" alt="双语作者搜索" width="280" /> | <img src="./.github/readme-images/Screenshot_20270101-215032-display-0.png.jpg" alt="作者管理与置顶排序" width="280" /> |
-| 按作者折叠归类，支持细分 **画师 / 社团 / 画师 + 社团** | 支持罗马音、中/日/英文双向匹配作者译名与结果筛选 | 拖拽排序、置顶、一键置顶/置底，集中管理所有订阅 |
-
-</div>
+<table>
+  <thead>
+    <tr>
+      <th width="33%" align="center">书架作者分组细分</th>
+      <th width="34%" align="center">双语作者搜索</th>
+      <th width="33%" align="center">集中式作者管理</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="33%" align="center" valign="top">
+        <img src="./.github/readme-images/Snipaste_2027-01-01_23-10-36.jpg" alt="书架按作者分组与作者分组细分" width="100%" />
+      </td>
+      <td width="34%" align="center" valign="top">
+        <img src="./.github/readme-images/Screenshot_20270101-214952-display-0.png.jpg" alt="双语作者搜索" width="100%" />
+      </td>
+      <td width="33%" align="center" valign="top">
+        <img src="./.github/readme-images/Screenshot_20270101-215032-display-0.png.jpg" alt="作者管理与置顶排序" width="100%" />
+      </td>
+    </tr>
+    <tr>
+      <td width="33%" align="center">按作者折叠归类，支持细分 <strong>画师 / 社团 / 画师 + 社团</strong></td>
+      <td width="34%" align="center">支持罗马音、中/日/英文双向匹配作者译名与结果筛选</td>
+      <td width="33%" align="center">拖拽排序、置顶、一键置顶/置底，集中管理所有订阅</td>
+    </tr>
+  </tbody>
+</table>
 
 ---
 

@@ -89,6 +89,7 @@ import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -251,6 +252,7 @@ class MangaScreenModel(
     val themeCoverBased = uiPreferences.themeCoverBased.get()
     // PKM -->
     private var authorSubscriptions: List<AuthorSubscription> = emptyList()
+    private var pagePreviewsJob: Job? = null
     // PKM <--
     // KMK <--
 
@@ -497,10 +499,13 @@ class MangaScreenModel(
             val needRefreshChapter = chapters.isEmpty()
 
             // Show what we have earlier
+            // SY -->
+            val source = sourceManager.getOrStub(manga.source)
+            // PKM -->
+            val hasPagePreviews = source.getMainSource() is PagePreviewSource
+            // PKM <--
+            // SY <--
             mutableState.update {
-                // SY -->
-                val source = sourceManager.getOrStub(manga.source)
-                // SY <--
                 State.Success(
                     manga = manga,
                     source = source,
@@ -523,8 +528,9 @@ class MangaScreenModel(
                     showMergeWithAnother = smartSearched,
                     mergedData = mergedData,
                     meta = raiseMetadata(meta, source),
-                    pagePreviewsState = if (source.getMainSource() is PagePreviewSource) {
-                        getPagePreviews(manga, source)
+                    // PKM -->
+                    pagePreviewsState = if (hasPagePreviews) {
+                        // PKM <--
                         PagePreviewState.Loading
                     } else {
                         PagePreviewState.Unused
@@ -544,6 +550,12 @@ class MangaScreenModel(
                     // SY <--
                 )
             }
+
+            // PKM -->
+            if (hasPagePreviews) {
+                getPagePreviews(manga, source)
+            }
+            // PKM <--
 
             // Start observe tracking since it only needs mangaId
             observeTrackers()
@@ -701,6 +713,16 @@ class MangaScreenModel(
                 // KMK -->
                 clearErrorFromDB(state.manga.id)
                 // KMK <--
+
+                // PKM -->
+                if (state.source.getMainSource() is PagePreviewSource &&
+                    (manualFetch || successState?.pagePreviewsState is PagePreviewState.Error)
+                ) {
+                    val updatedManga = getMangaAndChapters.awaitManga(state.manga.id)
+                    updateSuccessState { it.copy(pagePreviewsState = PagePreviewState.Loading) }
+                    getPagePreviews(updatedManga, state.source, forceRefresh = manualFetch)
+                }
+                // PKM <--
 
                 if (manualFetch) {
                     downloadNewChapters(update.newChapters)
@@ -1206,20 +1228,30 @@ class MangaScreenModel(
     }
 
     // SY -->
-    private fun getPagePreviews(manga: Manga, source: Source) {
-        screenModelScope.launchIO {
-            when (val result = getPagePreviews.await(manga, source, 1)) {
-                is GetPagePreviews.Result.Error -> updateSuccessState {
-                    it.copy(pagePreviewsState = PagePreviewState.Error(result.error))
-                }
-                is GetPagePreviews.Result.Success -> updateSuccessState {
-                    it.copy(pagePreviewsState = PagePreviewState.Success(result.pagePreviews))
-                }
-                GetPagePreviews.Result.Unused -> updateSuccessState {
-                    it.copy(pagePreviewsState = PagePreviewState.Unused)
+    private fun getPagePreviews(
+        manga: Manga,
+        source: Source,
+        // PKM -->
+        forceRefresh: Boolean = false,
+        // PKM <--
+    ) {
+        // PKM -->
+        pagePreviewsJob?.cancel()
+        pagePreviewsJob =
+            // PKM <--
+            screenModelScope.launchIO {
+                when (val result = getPagePreviews.await(manga, source, 1, forceRefresh)) {
+                    is GetPagePreviews.Result.Error -> updateSuccessState {
+                        it.copy(pagePreviewsState = PagePreviewState.Error(result.error))
+                    }
+                    is GetPagePreviews.Result.Success -> updateSuccessState {
+                        it.copy(pagePreviewsState = PagePreviewState.Success(result.pagePreviews))
+                    }
+                    GetPagePreviews.Result.Unused -> updateSuccessState {
+                        it.copy(pagePreviewsState = PagePreviewState.Unused)
+                    }
                 }
             }
-        }
     }
     // SY <--
 

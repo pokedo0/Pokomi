@@ -58,9 +58,7 @@ class Hitomi(delegate: HttpSource, val context: Context) :
         page: Int,
     ): PagePreviewPage {
         ensureDelegateCompatible()
-        val chapter = chapters.firstOrNull() ?: SChapter.create().apply {
-            url = manga.url
-        }
+        val chapter = chapters.firstOrNull() ?: createFallbackChapter(manga)
         logcat(LogPriority.DEBUG) { "Fetching Hitomi page previews via delegate.getPageList(url=${chapter.url})" }
         val pages = delegate.getPageList(chapter)
         val previews = pages.mapIndexedNotNull { index, chapterPage ->
@@ -102,6 +100,14 @@ class Hitomi(delegate: HttpSource, val context: Context) :
     companion object {
         private const val IMAGE_LOOPBACK_HOST = "127.0.0.1"
         private const val IMAGE_THUMBNAIL_PARAM = "is_thumbnail"
+        private const val FALLBACK_CHAPTER_NAME = "Chapter"
+
+        internal fun createFallbackChapter(manga: SManga): SChapter {
+            return SChapter.create().apply {
+                url = manga.url
+                name = FALLBACK_CHAPTER_NAME
+            }
+        }
 
         internal fun toHitomiPreviewUrl(rawUrl: String?): String? {
             val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null

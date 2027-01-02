@@ -66,19 +66,32 @@ jobs:
       - name: Previous commit
         id: previous_commit
         run: |
-          commit_count_diff=$(git rev-list --count "${{ steps.last_release.outputs.tag_name }}"..HEAD)
-
-          # Fake at least 1 commits (to avoid no changes)
-          if [ "${commit_count_diff}" -eq 0 ]; then
-            commit_count_diff=1
+          # PKM -->
+          prev_tag="${{ steps.last_release.outputs.tag_name }}"
+          prev_release_sha=""
+          if [ -n "$prev_tag" ] && git rev-parse --verify "${prev_tag}^{commit}" >/dev/null 2>&1; then
+            if git merge-base --is-ancestor "${prev_tag}^{commit}" HEAD; then
+              if [ "$(git rev-parse "${prev_tag}^{commit}")" = "$(git rev-parse HEAD)" ]; then
+                prev_release_sha=$(git rev-parse --short HEAD~1)
+              else
+                prev_release_sha=$(git rev-parse --short "${prev_tag}^{commit}")
+              fi
+            else
+              prev_tree=$(git rev-parse "${prev_tag}^{tree}")
+              matched_sha=$(git log --first-parent --format="%H %T" HEAD | awk -v t="$prev_tree" '!found && $2 == t { print $1; found=1 }')
+              if [ -n "$matched_sha" ] && [ "$matched_sha" != "$(git rev-parse HEAD)" ]; then
+                prev_release_sha=$(git rev-parse --short "$matched_sha")
+              fi
+            fi
           fi
-
-          echo "commit_count_diff=$commit_count_diff"
-          prev_release_sha=$(git rev-parse --short HEAD~$commit_count_diff)
+          if [ -z "$prev_release_sha" ]; then
+            prev_release_sha=$(git rev-parse --short HEAD~1)
+          fi
           echo "PREV_RELEASE_SHA=$prev_release_sha"
           echo "PREV_RELEASE_SHA=$prev_release_sha" >> $GITHUB_OUTPUT
-          echo "PREV_TAG_NAME=${{ steps.last_release.outputs.tag_name }}"
-          echo "PREV_TAG_NAME=${{ steps.last_release.outputs.tag_name }}" >> $GITHUB_OUTPUT
+          echo "PREV_TAG_NAME=${prev_tag}"
+          echo "PREV_TAG_NAME=${prev_tag}" >> $GITHUB_OUTPUT
+          # PKM <--
 
       - name: Commit logs
         id: commit_logs

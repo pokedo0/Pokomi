@@ -25,7 +25,9 @@ class CrashLogUtil(
 
     suspend fun dumpLogs(exception: Throwable? = null) = withNonCancellableContext {
         try {
-            val file = context.createFileInCacheDir("komikku_crash_logs.txt")
+            // PKM -->
+            val file = context.createFileInCacheDir("pokomi_crash_logs.txt")
+            // PKM <--
 
             file.appendText(getDebugInfo() + "\n\n")
             getExtensionsInfo()?.let { file.appendText("$it\n\n") }

@@ -57,6 +57,12 @@ data object FollowingTab : Tab {
         }
         // KMK <--
 
+        // PKM -->
+        LaunchedEffect(Unit) {
+            AuthorRankScreen.savedAnchorFlow.collect(screenModel::onAuthorRankSaved)
+        }
+        // PKM <--
+
         FollowingScreen(
             subscriptions = state.filteredSubscriptions,
             totalSubscriptionCount = state.subscriptions.size,
@@ -89,7 +95,10 @@ data object FollowingTab : Tab {
             // PKM <--
             onRankAuthors = { anchorId ->
                 screenModel.onAuthorRankOpened()
-                navigator.push(AuthorRankScreen(anchorId, screenModel::onAuthorRankSaved))
+                // PKM -->
+                AuthorRankScreen.clearPendingSavedAnchor()
+                navigator.push(AuthorRankScreen(anchorId))
+                // PKM <--
             },
             onVisible = screenModel::loadVisible,
             pendingRankAnchorId = state.pendingRankAnchorId,

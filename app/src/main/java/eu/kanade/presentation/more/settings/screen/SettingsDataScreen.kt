@@ -478,7 +478,9 @@ object SettingsDataScreen : SearchableSettings {
                 options = exportOptions,
                 onConfirm = { options ->
                     exportOptions = options
-                    saveFileLauncher.launch("komikku_library.csv")
+                    // PKM -->
+                    saveFileLauncher.launch("pokomi_library.csv")
+                    // PKM <--
                 },
                 onDismissRequest = { showDialog = false },
             )

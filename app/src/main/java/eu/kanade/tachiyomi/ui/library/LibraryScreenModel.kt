@@ -208,7 +208,14 @@ class LibraryScreenModel(
                 ),
                 // KMK <--
                 getLibraryItemPreferencesFlow(),
-            ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences ->
+                // PKM -->
+                combine(
+                    uiPreferences.translateAuthorNames.changes(),
+                    authorTagTranslator.database,
+                    ::Pair,
+                ),
+                // PKM <--
+            ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences, (translateAuthorNames, authorTagDatabase) ->
                 val filteredFavorites = favorites
                     .applyFilters(
                         tracksMap,
@@ -228,7 +235,14 @@ class LibraryScreenModel(
                             // SY -->
                             // it.filter { m -> m.matches(searchQuery) }
                             // Filter query
-                            filterLibrary(it, searchQuery, trackingFilters)
+                            filterLibrary(
+                                it,
+                                searchQuery,
+                                trackingFilters,
+                                // PKM -->
+                                authorTagDatabase.takeIf { translateAuthorNames },
+                                // PKM <--
+                            )
                             // SY <--
                         }
                     }
@@ -1285,7 +1299,14 @@ class LibraryScreenModel(
         mutableState.update { it.copy(dialog = Dialog.RecommendationSearchSheet(mangaList)) }
     }
 
-    private suspend fun filterLibrary(unfiltered: List<LibraryItem>, query: String?, loggedInTrackServices: Map<Long, TriState>): List<LibraryItem> {
+    private suspend fun filterLibrary(
+        unfiltered: List<LibraryItem>,
+        query: String?,
+        loggedInTrackServices: Map<Long, TriState>,
+        // PKM -->
+        tagDatabase: EhTagTranslationDatabase? = null,
+        // PKM <--
+    ): List<LibraryItem> {
         return if (unfiltered.isNotEmpty() && !query.isNullOrBlank()) {
             // AZ -->
             if (query.trim().lowercase() == "mangadex-dmca") {
@@ -1334,6 +1355,9 @@ class LibraryScreenModel(
                         searchTags = tags,
                         searchTitles = titles,
                         loggedInTrackServices = loggedInTrackServices,
+                        // PKM -->
+                        tagDatabase = tagDatabase,
+                        // PKM <--
                     )
                 } else {
                     // No meta? Filter using title
@@ -1343,6 +1367,9 @@ class LibraryScreenModel(
                         tracks = tracks[mangaId],
                         source = sources[sourceId],
                         loggedInTrackServices = loggedInTrackServices,
+                        // PKM -->
+                        tagDatabase = tagDatabase,
+                        // PKM <--
                     )
                 }
             }.toList()
@@ -1360,6 +1387,9 @@ class LibraryScreenModel(
         searchTags: List<SearchTag>? = null,
         searchTitles: List<SearchTitle>? = null,
         loggedInTrackServices: Map<Long, TriState>,
+        // PKM -->
+        tagDatabase: EhTagTranslationDatabase? = null,
+        // PKM <--
     ): Boolean {
         val manga = libraryManga.manga
         val sourceIdString = manga.source.takeUnless { it == LocalSource.ID }?.toString()
@@ -1383,7 +1413,17 @@ class LibraryScreenModel(
                                 ) ||
                             (genre.fastAny { it.contains(query, true) }) ||
                             (searchTags?.fastAny { it.name.contains(query, true) } == true) ||
-                            (searchTitles?.fastAny { it.title.contains(query, true) } == true)
+                            (searchTitles?.fastAny { it.title.contains(query, true) } == true) ||
+                            // PKM -->
+                            matchesTranslatedLibraryText(
+                                query = query,
+                                author = manga.author,
+                                artist = manga.artist,
+                                genre = genre,
+                                searchTags = searchTags,
+                                tagDatabase = tagDatabase,
+                            )
+                        // PKM <--
                     }
                     is Namespace -> {
                         searchTags != null &&
@@ -1391,7 +1431,13 @@ class LibraryScreenModel(
                                 val tag = queryComponent.tag
                                 (
                                     it.namespace.equals(queryComponent.namespace, true) &&
-                                        tag?.run { it.name.contains(tag.asQuery(), true) } == true
+                                        tag?.run {
+                                            val tagQuery = tag.asQuery()
+                                            it.name.contains(tagQuery, true) ||
+                                                // PKM -->
+                                                matchesTranslatedSearchTag(it, tagQuery, tagDatabase)
+                                            // PKM <--
+                                        } == true
                                     ) ||
                                     (tag == null && it.namespace.equals(queryComponent.namespace, true))
                             }
@@ -1416,7 +1462,17 @@ class LibraryScreenModel(
                                         ) &&
                                     (!genre.fastAny { it.contains(query, true) }) &&
                                     (searchTags?.fastAny { it.name.contains(query, true) } != true) &&
-                                    (searchTitles?.fastAny { it.title.contains(query, true) } != true)
+                                    (searchTitles?.fastAny { it.title.contains(query, true) } != true) &&
+                                    // PKM -->
+                                    !matchesTranslatedLibraryText(
+                                        query = query,
+                                        author = manga.author,
+                                        artist = manga.artist,
+                                        genre = genre,
+                                        searchTags = searchTags,
+                                        tagDatabase = tagDatabase,
+                                    )
+                                // PKM <--
                                 )
                     }
                     is Namespace -> {
@@ -1425,14 +1481,22 @@ class LibraryScreenModel(
                             (queryComponent.namespace.isBlank() && searchedTag.isNullOrBlank()) ||
                             searchTags.fastAll { mangaTag ->
                                 if (queryComponent.namespace.isBlank() && !searchedTag.isNullOrBlank()) {
-                                    !mangaTag.name.contains(searchedTag, true)
+                                    !mangaTag.name.contains(searchedTag, true) &&
+                                        // PKM -->
+                                        !matchesTranslatedSearchTag(mangaTag, searchedTag, tagDatabase)
+                                    // PKM <--
                                 } else if (searchedTag.isNullOrBlank()) {
                                     mangaTag.namespace == null ||
                                         !mangaTag.namespace.equals(queryComponent.namespace, true)
                                 } else if (mangaTag.namespace.isNullOrBlank()) {
                                     true
                                 } else {
-                                    !mangaTag.name.contains(searchedTag, true) ||
+                                    (
+                                        !mangaTag.name.contains(searchedTag, true) &&
+                                            // PKM -->
+                                            !matchesTranslatedSearchTag(mangaTag, searchedTag, tagDatabase)
+                                        // PKM <--
+                                        ) ||
                                         !mangaTag.namespace.equals(queryComponent.namespace, true)
                                 }
                             }

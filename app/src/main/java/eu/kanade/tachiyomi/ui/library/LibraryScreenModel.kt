@@ -210,12 +210,27 @@ class LibraryScreenModel(
                 getLibraryItemPreferencesFlow(),
                 // PKM -->
                 combine(
+                    state.map { it.groupType }.distinctUntilChanged(),
+                    state.map { it.filterCategory }.distinctUntilChanged(),
                     uiPreferences.translateAuthorNames.changes(),
                     authorTagTranslator.database,
-                    ::Pair,
-                ),
+                ) { groupType, filterCategory, translateAuthorNames, authorTagDatabase ->
+                    LibrarySearchContext(
+                        groupType = groupType,
+                        filterCategory = filterCategory,
+                        translateAuthorNames = translateAuthorNames,
+                        authorTagDatabase = authorTagDatabase,
+                    )
+                },
                 // PKM <--
-            ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences, (translateAuthorNames, authorTagDatabase) ->
+            ) { (searchQuery, categories, favorites), (tracksMap, trackingFilters), (includedCategories, excludedCategories), itemPreferences, searchContext ->
+                // PKM -->
+                val effectiveGroupType = if (searchContext.filterCategory && includedCategories.isNotEmpty()) {
+                    LibraryGroup.UNGROUPED
+                } else {
+                    searchContext.groupType
+                }
+                // PKM <--
                 val filteredFavorites = favorites
                     .applyFilters(
                         tracksMap,
@@ -227,7 +242,12 @@ class LibraryScreenModel(
                         // KMK <--
                     )
                     .let {
-                        if (searchQuery == null) {
+                        if (
+                            searchQuery == null ||
+                            // PKM -->
+                            effectiveGroupType == LibraryGroup.BY_AUTHOR
+                            // PKM <--
+                        ) {
                             // Don't do anything
                             it
                         } else {
@@ -240,7 +260,7 @@ class LibraryScreenModel(
                                 searchQuery,
                                 trackingFilters,
                                 // PKM -->
-                                authorTagDatabase.takeIf { translateAuthorNames },
+                                searchContext.authorTagDatabase.takeIf { searchContext.translateAuthorNames },
                                 // PKM <--
                             )
                             // SY <--
@@ -289,27 +309,37 @@ class LibraryScreenModel(
                 combine(
                     libraryPreferences.libraryAuthorGroupMode().changes(),
                     authorTagTranslator.database,
-                    ::Pair,
+                    // PKM -->
+                    uiPreferences.translateAuthorNames.changes(),
+                    ::Triple,
+                    // PKM <--
                 ),
                 combine(
                     state.map { it.filterCategory }.distinctUntilChanged(),
                     state.map { it.includedCategories }.distinctUntilChanged(),
                     ::Pair,
                 ),
-                // KMK <--
-            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (authorGroupMode, authorTagDatabase), (filterCategory, includedCategories) ->
                 // PKM -->
+                state
+                    .map { it.searchQuery }
+                    .distinctUntilChanged()
+                    .debounce { if (it.isNullOrBlank()) 0L else SEARCH_DEBOUNCE_MILLIS },
+                // PKM <--
+                // KMK <--
+            ) { (data, groupType, noActiveFilterOrSearch), (sort, showHiddenCategories, showEmptyCategoriesSearch), (authorGroupMode, authorTagDatabase, translateAuthorNames), (filterCategory, includedCategories), searchQuery ->
+                // PKM -->
+                val effectiveGroupType = if (filterCategory && includedCategories.isNotEmpty()) {
+                    LibraryGroup.UNGROUPED
+                } else {
+                    groupType
+                }
                 val authorGroupNamespaces = mutableMapOf<Long, String>()
                 val groupedFavorites = data.favorites
                     // PKM <--
                     .applyGrouping(
                         data.categories,
                         // KMK -->
-                        if (filterCategory && includedCategories.isNotEmpty()) {
-                            LibraryGroup.UNGROUPED
-                        } else {
-                            groupType
-                        },
+                        effectiveGroupType,
                         showHiddenCategories,
                         authorGroupMode,
                         authorTagDatabase,
@@ -318,6 +348,23 @@ class LibraryScreenModel(
                         // PKM <--
                         // KMK <--
                     )
+                    // PKM -->
+                    .let { grouped ->
+                        if (effectiveGroupType == LibraryGroup.BY_AUTHOR && !searchQuery.isNullOrBlank()) {
+                            filterAuthorGroupedFavorites(
+                                groupedFavorites = grouped,
+                                searchQuery = searchQuery,
+                                authorGroupNamespaces = authorGroupNamespaces,
+                                translateAuthorNames = translateAuthorNames,
+                                tagDatabase = authorTagDatabase,
+                            ).also { filtered ->
+                                authorGroupNamespaces.keys.retainAll(filtered.keys.mapTo(hashSetOf()) { it.id })
+                            }
+                        } else {
+                            grouped
+                        }
+                    }
+                    // PKM <--
                     .applySort(
                         data.favoritesById,
                         data.tracksMap,
@@ -1918,6 +1965,15 @@ class LibraryScreenModel(
     ) {
         val favoritesById by lazy { favorites.associateBy { it.id } }
     }
+
+    // PKM -->
+    private data class LibrarySearchContext(
+        val groupType: Int,
+        val filterCategory: Boolean,
+        val translateAuthorNames: Boolean,
+        val authorTagDatabase: EhTagTranslationDatabase,
+    )
+    // PKM <--
 
     @Immutable
     data class State(

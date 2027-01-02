@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.library
 
+import eu.kanade.presentation.following.translateAuthorNameWithNamespace
 import eu.kanade.tachiyomi.data.translation.EhTagTranslationDatabase
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryAuthorGroupMode
 
 data class ResolvedLibraryAuthorGroup(
@@ -238,6 +240,52 @@ private fun splitAuthorFieldNames(
         .filterNot { it.equals(unknownAuthor, ignoreCase = true) }
         .distinct()
 }
+
+// PKM -->
+internal fun filterAuthorGroupedFavorites(
+    groupedFavorites: Map<Category, List<Long>>,
+    searchQuery: String?,
+    authorGroupNamespaces: Map<Long, String>,
+    translateAuthorNames: Boolean,
+    tagDatabase: EhTagTranslationDatabase,
+): Map<Category, List<Long>> {
+    val keyword = searchQuery?.trim()
+    if (keyword.isNullOrEmpty()) return groupedFavorites
+
+    return groupedFavorites.filterKeys { category ->
+        matchesAuthorGroupSearch(
+            authorName = category.name,
+            preferredNamespace = authorGroupNamespaces[category.id],
+            keyword = keyword,
+            translateAuthorNames = translateAuthorNames,
+            tagDatabase = tagDatabase,
+        )
+    }
+}
+
+internal fun matchesAuthorGroupSearch(
+    authorName: String,
+    preferredNamespace: String?,
+    keyword: String,
+    translateAuthorNames: Boolean,
+    tagDatabase: EhTagTranslationDatabase,
+): Boolean {
+    if (authorName.contains(keyword, ignoreCase = true)) {
+        return true
+    }
+    if (!translateAuthorNames || tagDatabase.entries.isEmpty()) {
+        return false
+    }
+
+    val translatedName = translateAuthorNameWithNamespace(
+        name = authorName,
+        preferredNamespace = preferredNamespace,
+        translateTag = tagDatabase::translateTag,
+        translateFallback = { tagDatabase.translateAuthorOrNamespacedTag(it) ?: it },
+    )
+    return translatedName.contains(keyword, ignoreCase = true)
+}
+// PKM <--
 
 internal const val ARTIST_NAMESPACE = "artist"
 internal const val GROUP_NAMESPACE = "group"
